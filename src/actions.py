@@ -15,6 +15,7 @@ Règles de sécurité appliquées ici (pas seulement dans l'interface) :
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
 import threading
@@ -501,6 +502,7 @@ def ps_table() -> list[dict]:
 
 def apps_and_procs() -> dict:
     rows = ps_table()
+    wk = webkit_owners()
     apps = []
     me = os.getpid()
     uid = os.getuid()
@@ -510,7 +512,10 @@ def apps_and_procs() -> dict:
             continue
         prefix = b.rstrip("/") + "/"
         procs = [r for r in rows if r["cmd"].startswith(prefix)]
-        apps.append({
+        nm = a.get("name") or Path(b).stem
+        web = [r for r in rows if wk.get(r["pid"]) == nm and not r["cmd"].startswith(prefix)]
+        procs += web
+        apps.append({"web_rss": sum(r["rss"] for r in web), "web_n": len(web),
             "pid": a["pid"], "name": a.get("name") or Path(b).stem, "id": a.get("id"),
             "rss": sum(r["rss"] for r in procs), "cpu": round(sum(r["cpu"] for r in procs), 1),
             "nproc": len(procs),
@@ -696,12 +701,18 @@ def run_tool(tid: str) -> dict:
 
 def startup_items() -> list[dict]:
     """Agents et démons lancés automatiquement (lecture seule)."""
-    loaded = set()
+    loaded, pids = set(), {}
+    try:
+        off = _disabled_labels()
+    except Exception:  # noqa: BLE001
+        off = set()
     try:
         for line in subprocess.run(["/bin/launchctl", "list"], capture_output=True, text=True, timeout=10).stdout.splitlines()[1:]:
             parts = line.split("\t")
             if len(parts) == 3:
                 loaded.add(parts[2])
+                if parts[0].isdigit():
+                    pids[parts[2]] = int(parts[0])
     except Exception:  # noqa: BLE001
         pass
     items = []
@@ -734,9 +745,14 @@ def startup_items() -> list[dict]:
                 when.append(f"toutes les {int(pl['StartInterval']) // 60 or 1} min")
             if pl.get("KeepAlive"):
                 when.append("en permanence")
-            items.append({"label": label, "scope": scope, "program": prog[:160],
+            items.append({"label": label, "scope": scope, "program": prog[:160], "path": str(f),
                           "when": ", ".join(when) or "à la demande", "loaded": label in loaded,
-                          "disabled": bool(pl.get("Disabled"))})
+                          "disabled": bool(pl.get("Disabled")) or label in off, "pid": pids.get(label)})
+    rss = {r["pid"]: r for r in ps_table()} if pids else {}
+    for it in items:
+        r = rss.get(it["pid"])
+        it["rss"], it["cpu"] = (r["rss"], r["cpu"]) if r else (None, None)
+    items.sort(key=lambda i: -(i["rss"] or 0))
     return items
 
 
@@ -850,3 +866,128 @@ def boost(pids: list[int], do_purge: bool, pressure_now) -> dict:
                 "pressure_before": p_before, "pressure_after": pressure_now()}
     finally:
         _boost_lock.release()
+
+
+# ------------------------------------------------------------------ processus WebKit d'une appli (onglets Safari, Mail…)
+def webkit_owners() -> dict[int, str]:
+    """pid → nom de l'appli propriétaire, pour les processus WebKit (« Contenu web Safari », « Safari Networking »…).
+
+    Ces processus vivent hors du paquet de l'appli : sans ça, Safari paraît léger alors que ses onglets pèsent lourd.
+    """
+    out, name = {}, None
+    try:
+        txt = subprocess.run(["/usr/bin/lsappinfo", "list"], capture_output=True, text=True, timeout=5).stdout
+    except Exception:  # noqa: BLE001
+        return out
+    for line in txt.splitlines():
+        m = re.match(r'\s*\d+\) "(.+?)" ASN', line)
+        if m:
+            name = m.group(1); continue
+        m = re.search(r"\bpid = (\d+)", line)
+        if m and name:
+            for pat in (r"^Contenu web (.+)$", r"^(.+?) Web Content$", r"^(.+?) Networking$", r"^(.+?) Graphics and Media$",
+                        r"^(.+?) Réseau$", r"^(.+?) Graphismes et multimédia$"):
+                mm = re.match(pat, name)
+                if mm:
+                    out[int(m.group(1))] = mm.group(1); break
+            name = None
+    return out
+
+
+# ------------------------------------------------------------------ onglets des navigateurs
+# Lus seulement quand on clique (macOS demande alors une fois l'autorisation de piloter le navigateur).
+# On ne lance jamais un navigateur fermé : « application id … is running » est vérifié avant.
+JXA_TABS = r"""
+function run(argv) {
+  var out = [];
+  [["Safari", "com.apple.Safari"], ["Google Chrome", "com.google.Chrome"]].forEach(function (b) {
+    var app;
+    try { app = Application(b[1]); if (!app.running()) return; } catch (e) { return; }
+    try {
+      var wins = app.windows();
+      for (var w = 0; w < wins.length; w++) {
+        var tabs = [];
+        try { tabs = wins[w].tabs(); } catch (e) { continue; }   // fenêtre sans onglets (réglages, téléchargements…)
+        for (var t = 0; t < tabs.length; t++) {
+          var title = "", url = "";
+          try { title = b[0] === "Safari" ? tabs[t].name() : tabs[t].title(); } catch (e) {}
+          try { url = tabs[t].url() || ""; } catch (e) {}
+          out.push({browser: b[0], w: w + 1, t: t + 1, title: String(title).slice(0, 200), url: String(url).slice(0, 500)});
+        }
+      }
+    } catch (e) { out.push({browser: b[0], error: String(e).slice(0, 200)}); }
+  });
+  return JSON.stringify(out);
+}
+"""
+JXA_CLOSE_TAB = r"""
+function run(argv) {
+  var id = argv[0] === "Safari" ? "com.apple.Safari" : "com.google.Chrome";
+  var app = Application(id); if (!app.running()) return "fermé";
+  var tab = app.windows[+argv[1] - 1].tabs[+argv[2] - 1];
+  if ((tab.url() || "") !== argv[3]) return "changé";   // l'onglet a bougé depuis la lecture : on ne ferme rien
+  tab.close();
+  return "ok";
+}
+"""
+
+
+def browser_tabs() -> list[dict]:
+    import json
+    try:
+        return json.loads(_jxa(JXA_TABS, timeout=20) or "[]")
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def close_tab(browser: str, w: int, t: int, url: str) -> tuple[bool, str]:
+    if browser not in ("Safari", "Google Chrome"):
+        return False, "Navigateur inconnu."
+    res = _jxa(JXA_CLOSE_TAB, browser, str(int(w)), str(int(t)), url, timeout=10)
+    if res == "ok":
+        return True, "Onglet fermé."
+    if res == "changé":
+        return False, "Les onglets ont changé depuis la lecture : actualise la liste."
+    return False, f"Fermeture refusée ({res})."
+
+
+# ------------------------------------------------------------------ éléments d'ouverture : désactiver / réactiver
+JXA_LOGIN_ITEMS = r"""
+function run() {
+  try { var se = Application("System Events"); var li = se.loginItems();
+        return JSON.stringify(li.map(function (x) { return {name: x.name(), path: String(x.path() || ""), hidden: !!x.hidden()}; })); }
+  catch (e) { return "[]"; }
+}
+"""
+
+
+def login_items() -> list[dict]:
+    import json
+    try:
+        return json.loads(_jxa(JXA_LOGIN_ITEMS, timeout=15) or "[]")
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _disabled_labels() -> set[str]:
+    out = subprocess.run(["/bin/launchctl", "print-disabled", f"gui/{os.getuid()}"], capture_output=True, text=True, timeout=10).stdout
+    return {m.group(1) for m in re.finditer(r'"([^"]+)" => (?:disabled|true)', out)}
+
+
+def toggle_agent(label: str, enable: bool) -> tuple[bool, str]:
+    """Coupe ou relance un agent de ton compte (réversible : rien n'est supprimé, macOS garde juste « désactivé »)."""
+    items = {i["label"]: i for i in startup_items()}
+    it = items.get(label)
+    if not it:
+        return False, "Élément introuvable."
+    if it["scope"] == "système (root)":
+        return False, "C'est un service système : il faut les droits administrateur. Passe par Réglages Système → Ouverture."
+    dom = f"gui/{os.getuid()}"
+    run = lambda *a: subprocess.run(["/bin/launchctl", *a], capture_output=True, text=True, timeout=15)
+    if enable:
+        run("enable", f"{dom}/{label}")
+        r = run("bootstrap", dom, it["path"])
+        return True, f"{label} réactivé." + ("" if r.returncode == 0 else " Il démarrera à la prochaine ouverture de session.")
+    run("disable", f"{dom}/{label}")
+    run("bootout", f"{dom}/{label}")
+    return True, f"{label} désactivé : il ne se lancera plus. Tu peux le réactiver ici à tout moment."

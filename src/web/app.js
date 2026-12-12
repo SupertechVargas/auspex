@@ -943,7 +943,7 @@ function show(v) {
   $("#view-title").txt = TITLES[v];
   $("#selbar").hidden = !(v === "storage" && sel.size);
   if (typeof kick === "function") kick();
-  if (v === "memory") { loadApps(); loadVm(); }
+  if (v === "memory") { loadApps(); loadVm(); loadAppMem(); }
   if (v === "tools") { loadStartup(); loadUnApps(); }
   if (v === "history") loadHistory();
   if (v === "diag") loadDiag();
@@ -1152,6 +1152,7 @@ async function loadApps() {
   try {
     const r = await (await fetch("/api/apps")).json();
     renderApps(r);
+    if (amData) renderWrites();
   } catch (e) { $("#apps").innerHTML = `<p class="empty">Liste indisponible.</p>`; }
   if (view === "memory") appsTimer = setTimeout(loadApps, 3000);
 }
@@ -1167,7 +1168,7 @@ function renderApps(r) {
       : `<button class="ghost small" data-quit="${a.pid}" ${pendingQuit.has(a.pid) ? "disabled" : ""}>${pendingQuit.has(a.pid) ? "Fermeture…" : "Quitter"}</button>`;
     const tag = a.active ? `<span class="tag front">${T("au premier plan", "in front")}</span>`
       : a.cpu < 1 && a.rss >= 250 * 1024 ** 2 ? `<span class="tag idle">${T("endormie", "idle")}</span>` : "";
-    return `<div class="app"><div class="nm">${esc(a.name)}${tag}<small>${T(`${nf(100 * a.rss / total)} % de la RAM · ${a.nproc} processus`, `${nf(100 * a.rss / total)}% of RAM · ${a.nproc} process${a.nproc > 1 ? "es" : ""}`)}</small></div>
+    return `<div class="app"><div class="nm">${esc(a.name)}${tag}<small>${T(`${nf(100 * a.rss / total)} % de la RAM · ${a.nproc} processus`, `${nf(100 * a.rss / total)}% of RAM · ${a.nproc} process${a.nproc > 1 ? "es" : ""}`)}${a.web_rss > 50 * 1024 ** 2 ? T(` · dont ${fmtBytes(a.web_rss)} de pages web`, ` · ${fmtBytes(a.web_rss)} of it web pages`) : ""}</small></div>
       <div class="mbar"><i style="width:${100 * a.rss / max}%"></i></div>
       <div class="num"><b>${fmtBytes(a.rss)}</b></div><div class="num cpu">${nf(a.cpu)} % CPU</div>${btn}</div>`;
   }).join("") : `<p class="empty">Aucune appli ouverte.</p>`;
@@ -1398,9 +1399,21 @@ async function loadStartup() {
   try {
     const items = await (await fetch("/api/startup")).json();
     $("#startup").innerHTML = items.length ? items.map(i => `<div class="st-item">
-      <b>${esc(i.label)}</b><span class="tag ${i.loaded ? "on" : ""}">${i.disabled ? "désactivé" : i.loaded ? "actif" : "pas chargé"}</span>
+      <b>${esc(i.label)}</b><span class="tag ${i.loaded && !i.disabled ? "on" : ""}">${i.disabled ? T("désactivé", "disabled") : i.pid ? T("en marche", "running") : i.loaded ? T("prêt", "ready") : T("pas chargé", "not loaded")}</span>
+      ${i.rss ? `<span class="st-mem">${fmtBytes(i.rss)}</span>` : ""}
+      ${i.scope === "ton compte" ? `<button class="ghost small" data-agent="${esc(i.label)}" data-en="${i.disabled ? 1 : 0}">${i.disabled ? T("Réactiver", "Turn back on") : T("Désactiver", "Turn off")}</button>` : ""}
       <small>${esc(i.when)} · ${esc(i.scope)}${i.program ? " · " + esc(i.program) : ""}</small></div>`).join("")
       : `<p class="empty">Aucun programme lancé automatiquement en dehors de macOS.</p>`;
+    $$("[data-agent]").forEach(b => b.addEventListener("click", async () => {
+      const en = b.dataset.en === "1";
+      if (!en && !await modal(T(`Désactiver ${b.dataset.agent} ?`, `Turn off ${b.dataset.agent}?`),
+        T(`<p>Il s'arrête maintenant et ne se relancera plus tout seul. Rien n'est supprimé : tu peux le réactiver ici à tout moment.</p><p>Si c'est le service de mise à jour d'une appli, celle-ci ne se mettra plus à jour toute seule.</p>`,
+          `<p>It stops now and won't start by itself again. Nothing is deleted: you can turn it back on here at any time.</p><p>If it is an app's update service, that app won't update itself anymore.</p>`),
+        [{ label: T("Annuler", "Cancel"), value: false }, { label: T("Désactiver", "Turn off"), value: true, cls: "primary" }])) return;
+      const r = await post("/api/startup/toggle", { label: b.dataset.agent, enable: en });
+      toast(esc(r.msg), r.ok ? "ok" : "err");
+      loadStartup();
+    }));
   } catch (e) { $("#startup").innerHTML = `<p class="empty">Lecture impossible.</p>`; }
 }
 $("#startup-refresh").addEventListener("click", loadStartup);
@@ -1947,3 +1960,82 @@ Auspex.start({
 }, $("#dash"));
 
 show(location.hash.slice(1) || "overview");
+
+// ---------------------------------------------------------------- mémoire : onglets, applis dans le temps, écritures SSD
+// Un bouton dans le titre d'un bloc repliable ne doit pas le replier.
+$$("details.fold > summary button").forEach(b => b.addEventListener("click", e => e.preventDefault()));
+
+let tabsList = [];
+async function loadTabs() {
+  const btn = $("#tabs-load");
+  btn.disabled = true; btn.txt = T("Lecture…", "Reading…");
+  try {
+    tabsList = await (await fetch("/api/tabs")).json();
+    renderTabs();
+  } catch (e) { $("#tabs").innerHTML = `<p class="empty">${T("Lecture impossible.", "Could not read.")}</p>`; }
+  btn.disabled = false; btn.txt = T("Actualiser", "Refresh");
+}
+function renderTabs() {
+  const apps = (lastApps && lastApps.apps) || [];
+  const groups = {};
+  for (const t of tabsList) (groups[t.browser] ||= []).push(t);
+  const names = Object.keys(groups);
+  if (!names.length) { $("#tabs").innerHTML = `<p class="empty">${T("Aucun navigateur ouvert (Safari ou Chrome).", "No browser open (Safari or Chrome).")}</p>`; return; }
+  $("#tabs").innerHTML = names.map(b => {
+    const err = groups[b].find(t => t.error);
+    const list = groups[b].filter(t => !t.error);
+    const app = apps.find(a => a.name === b);
+    const mem = app ? T(`${fmtBytes(app.rss)} en tout, dont ${fmtBytes(app.web_rss || 0)} pour les pages`, `${fmtBytes(app.rss)} in total, ${fmtBytes(app.web_rss || 0)} of it for pages`) : "";
+    const per = app && list.length && app.web_rss ? T(` · environ ${fmtBytes(app.web_rss / list.length)} par onglet`, ` · about ${fmtBytes(app.web_rss / list.length)} per tab`) : "";
+    return `<div class="tab-group"><h3><span>${esc(b)} · ${T(`${list.length} onglet${list.length > 1 ? "s" : ""}`, `${list.length} tab${list.length > 1 ? "s" : ""}`)}</span><span>${mem}${per}</span></h3>
+      ${err ? `<p class="hint">${T("macOS a refusé la lecture. Autorise Auspex dans Réglages Système → Confidentialité → Automatisation.", "macOS refused. Allow Auspex in System Settings → Privacy → Automation.")}</p>` : ""}
+      ${list.map((t, i) => `<div class="tabrow"><span>${esc(t.title || t.url || "—")}<small>${esc(String(t.url || "").replace(/^https?:\/\//, "").slice(0, 90))}</small></span>
+        <button class="ghost small" data-tab="${esc(b)}|${i}">${T("Fermer l'onglet", "Close tab")}</button></div>`).join("")}</div>`;
+  }).join("") + `<p class="hint">${T("macOS ne donne pas la mémoire de chaque onglet séparément : le chiffre par onglet est une moyenne. Les sites avec vidéo, cartes ou messagerie pèsent en général le plus.", "macOS does not report memory per tab: the per-tab figure is an average. Sites with video, maps or chat usually weigh the most.")}</p>`;
+  $$("[data-tab]").forEach(btn => btn.addEventListener("click", async () => {
+    const [b, i] = btn.dataset.tab.split("|");
+    const t = groups[b].filter(x => !x.error)[+i];
+    if (!t) return;
+    btn.disabled = true;
+    const r = await post("/api/tabs/close", { browser: b, w: t.w, t: t.t, url: t.url, title: t.title });
+    toast(esc(r.msg), r.ok ? "ok" : "err");
+    loadTabs();
+  }));
+}
+$("#tabs-load").addEventListener("click", loadTabs);
+
+let amH = 24, amData = null;
+async function loadAppMem() {
+  try { amData = await (await fetch("/api/appmem")).json(); } catch (e) { return; }
+  renderAppMem(); renderWrites();
+}
+function renderAppMem() {
+  const e = amH === 24 ? amData.day : amData.week;
+  const max = Math.max(1, ...e.items.map(i => i.max));
+  $("#appmem").innerHTML = e.items.length ? e.items.map(i => `<div class="ebar"><span title="${esc(i.name)}">${esc(i.name)}</span>
+      <div class="bar"><i style="width:${100 * i.avg / max}%"></i></div><b>${fmtBytes(i.avg)}</b></div>
+      <p class="hint am-sub">${T(`pointe ${fmtBytes(i.max)} · ouverte ${i.seen_pct} % du temps`, `peak ${fmtBytes(i.max)} · open ${i.seen_pct}% of the time`)}</p>`).join("")
+      + `<p class="hint">${T(`Moyenne sur ${e.samples} relevé${e.samples > 1 ? "s" : ""} (un toutes les 5 minutes). Une appli tout en haut chaque jour, avec une pointe bien plus haute que sa moyenne, est à surveiller.`, `Average over ${e.samples} reading${e.samples > 1 ? "s" : ""} (one every 5 minutes). An app at the top every day, with a peak far above its average, is worth watching.`)}</p>`
+    : `<p class="empty">${T("Premier relevé dans quelques minutes : Auspex vient de commencer à noter qui prend la mémoire.", "First reading in a few minutes: Auspex just started recording who uses memory.")}</p>`;
+}
+$$("#am-seg button").forEach(b => b.addEventListener("click", () => {
+  amH = +b.dataset.h; $$("#am-seg button").forEach(x => x.classList.toggle("on", x === b)); if (amData) renderAppMem();
+}));
+function upFor(s) { const h = Math.floor(s / 3600); return h >= 48 ? T(`${Math.floor(h / 24)} jours`, `${Math.floor(h / 24)} days`) : `${h} h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}`; }
+function renderWrites() {
+  const inv = last && last.inv || {}, io = inv.disk_io, sb = (inv.mem || {}).since_boot || {};
+  const days = (amData && amData.writes) || [];
+  const up = inv.boot ? Date.now() / 1000 - inv.boot : null;
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const today = days.find(d => d.day === iso(new Date()));
+  const full = days.filter(d => d !== today).slice(0, 7);
+  const avg = full.length ? full.reduce((t, d) => t + d.ssd, 0) / full.length : null;
+  $("#wr-head").txt = up ? T(`depuis le démarrage il y a ${upFor(up)}`, `since startup ${upFor(up)} ago`) : "";
+  $("#wr-kpis").htmlIf = `
+    <div><span>${T("Écrit depuis le démarrage", "Written since startup")}</span><b>${io ? fmtBytes(io.written) : "—"}</b><small>${io ? T(`lu : ${fmtBytes(io.read)}`, `read: ${fmtBytes(io.read)}`) : ""}</small></div>
+    <div><span>${T("Dont mémoire (swap)", "Of which memory (swap)")}</span><b>${sb.swapout != null ? fmtBytes(sb.swapout) : "—"}</b><small>${io && sb.swapout != null && io.written ? T(`${nf(100 * sb.swapout / io.written)} % des écritures`, `${nf(100 * sb.swapout / io.written)}% of writes`) : ""}</small></div>
+    <div><span>${T("Par jour en moyenne", "Per day on average")}</span><b>${avg != null ? fmtBytes(avg) : today ? fmtBytes(today.ssd) : "—"}</b><small>${avg != null ? T(`sur ${full.length} jour${full.length > 1 ? "s" : ""}, soit ${fmtBytes(avg * 365)} par an`, `over ${full.length} day${full.length > 1 ? "s" : ""}, ${fmtBytes(avg * 365)} a year`) : T("aujourd'hui pour l'instant", "today so far")}</small></div>`;
+  const show = days.slice(0, 30).reverse(), mx = Math.max(1, ...show.map(d => d.ssd));
+  $("#wr-days").htmlIf = show.length > 1 ? show.map(d => `<div title="${esc(d.day)} : ${fmtBytes(d.ssd)}${d.swap ? " · swap " + fmtBytes(d.swap) : ""}">
+      <i style="height:${100 * Math.max(0, d.ssd - d.swap) / mx}%"></i><i class="sw" style="height:${100 * Math.min(d.swap, d.ssd) / mx}%"></i></div>`).join("") : "";
+}

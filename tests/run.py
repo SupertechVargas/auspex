@@ -251,6 +251,25 @@ class ErrLog(unittest.TestCase):
             errlog._path = None
 
 
+class MemHistory(unittest.TestCase):
+    """Mémoire par appli et écritures SSD : moyennes justes, compteur remis à zéro au redémarrage géré."""
+
+    def test_app_mem_and_writes(self):
+        import history
+        with tempfile.TemporaryDirectory() as d:
+            h = history.History(Path(d) / "h.db")
+            apps = [{"name": "Safari", "rss": 2 * 1024**3}, {"name": "Mail", "rss": 1024**3}]
+            h.feed_apps(apps, {"written": 1000}, {"swapout": 100})
+            h.feed_apps(apps, {"written": 1600}, {"swapout": 150})    # +600 écrits, +50 swap
+            h.feed_apps(apps, {"written": 200}, {"swapout": 10})      # redémarrage : on repart du compteur
+            top = h.app_mem_top(24)
+            self.assertEqual(top["samples"], 1)                        # un relevé de mémoire toutes les 5 min
+            self.assertEqual(top["items"][0]["name"], "Safari")
+            self.assertEqual(top["items"][0]["avg"], 2 * 1024**3)
+            w = h.writes(1)[0]
+            self.assertEqual((w["ssd"], w["swap"]), (800, 60))
+
+
 class Web(unittest.TestCase):
     """Interface : syntaxe JavaScript, widgets bien déclarés, traduction."""
 

@@ -319,6 +319,16 @@
     "En direct": "Live",
     "Suivi et santé": "Tracking and health",
     "Entretien": "Maintenance",
+    "Onglets de tes navigateurs": "Your browser tabs",
+    "Lire les onglets": "Read tabs",
+    "Chaque onglet ouvert garde sa page en mémoire. Auspex lit la liste des onglets de Safari et de Chrome quand tu cliques (macOS te demandera une fois l'autorisation), et tu peux en fermer un seul sans quitter le navigateur.": "Every open tab keeps its page in memory. Auspex reads the list of Safari and Chrome tabs when you click (macOS will ask for permission once), and you can close a single tab without quitting the browser.",
+    "Qui a pris le plus de mémoire": "Who used the most memory",
+    "Ce qui s'écrit sur ton SSD": "What gets written to your SSD",
+    "Un SSD s'use un tout petit peu à chaque écriture. Le swap (la mémoire qui déborde de la RAM) en fait partie : moins il y en a, mieux c'est. Les chiffres viennent du pilote du SSD et de macOS, depuis le dernier démarrage puis jour par jour.": "An SSD wears a tiny bit with every write. Swap (memory overflowing from RAM) is part of it: the less, the better. Figures come from the SSD driver and macOS, since the last startup and then day by day.",
+    "Pression, RAM et swap en détail": "Pressure, RAM and swap in detail",
+    "Fermer l'onglet": "Close tab",
+    "Aucun navigateur ouvert (Safari ou Chrome).": "No browser open (Safari or Chrome).",
+    "Lecture…": "Reading…",
   };
   // Textes avec une valeur variable : [expression, remplacement]
   const PATTERNS = [

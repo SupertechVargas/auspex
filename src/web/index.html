@@ -90,28 +90,7 @@
         </div>
       </div>
 
-      <div class="mem-top">
-        <div class="mem-gauge">
-          <svg id="pressure-ring" viewBox="0 0 200 200" aria-label="Pression mémoire"></svg>
-          <p class="hint">La pression mémoire est l'indicateur fiable. Une RAM « pleine » est normale sur Mac : macOS s'en sert comme cache.</p>
-        </div>
-        <div class="mem-detail">
-          <div class="kv"><span>RAM utilisée</span><b><span data-k="mem_used">—</span> Go sur <span data-k="mem_total">—</span></b></div>
-          <div class="bar big"><i id="mem-bar"></i></div>
-          <div class="kv"><span>Swap (RAM débordée sur le SSD)</span><b><span data-k="swap">—</span> Go sur <span data-k="swap_total">—</span></b></div>
-          <div class="bar big"><i id="swap-bar" class="swap"></i></div>
-          <div class="kv"><span>Mémoire tenue par le GPU</span><b><span data-k="gpu_mem">—</span> Go (réservé <span data-k="gpu_alloc">—</span>)</b></div>
-          <p class="hint">Pas de VRAM séparée sur puce Apple : le GPU puise dans la même RAM.</p>
-          <canvas id="ch-mem" height="120"></canvas>
-        </div>
-      </div>
 
-      <div class="panel">
-        <div class="panel-head"><h2>De quoi est faite ta mémoire</h2><span class="hint" style="margin:0">mis à jour toutes les 20 s</span></div>
-        <div class="bar stack" id="mem-comp"></div>
-        <div class="legend" id="mem-legend"></div>
-        <p class="hint" id="mem-explain"></p>
-      </div>
 
       <div class="panel" id="grow-panel">
         <div class="panel-head"><h2>Applis qui grossissent</h2><span class="hint" style="margin:0">surveillance sur 30 min</span></div>
@@ -129,6 +108,54 @@
         <div class="apps" id="apps"><p class="empty">Chargement…</p></div>
       </div>
 
+      <div class="panel" id="tabs-panel">
+        <div class="panel-head"><h2>Onglets de tes navigateurs</h2>
+          <button class="ghost small" id="tabs-load">Lire les onglets</button></div>
+        <p class="hint" id="tabs-head">Chaque onglet ouvert garde sa page en mémoire. Auspex lit la liste des onglets de Safari et de Chrome quand tu cliques (macOS te demandera une fois l'autorisation), et tu peux en fermer un seul sans quitter le navigateur.</p>
+        <div id="tabs"></div>
+      </div>
+
+      <div class="panel" id="appmem-panel">
+        <div class="panel-head"><h2>Qui a pris le plus de mémoire</h2>
+          <div class="seg small" id="am-seg"><button data-h="24" class="on">24 h</button><button data-h="168">7 jours</button></div></div>
+        <div id="appmem"><p class="empty">Chargement…</p></div>
+      </div>
+
+      <div class="panel" id="writes-panel">
+        <div class="panel-head"><h2>Ce qui s'écrit sur ton SSD</h2><span class="hint" style="margin:0" id="wr-head"></span></div>
+        <div class="kpis3" id="wr-kpis"></div>
+        <div class="wr-days" id="wr-days"></div>
+        <p class="hint">Un SSD s'use un tout petit peu à chaque écriture. Le swap (la mémoire qui déborde de la RAM) en fait partie : moins il y en a, mieux c'est. Les chiffres viennent du pilote du SSD et de macOS, depuis le dernier démarrage puis jour par jour.</p>
+      </div>
+
+      <details class="panel fold" id="mem-detail-fold">
+        <summary><h2>Pression, RAM et swap en détail</h2></summary>
+        <div class="mem-top">
+        <div class="mem-gauge">
+          <svg id="pressure-ring" viewBox="0 0 200 200" aria-label="Pression mémoire"></svg>
+          <p class="hint">La pression mémoire est l'indicateur fiable. Une RAM « pleine » est normale sur Mac : macOS s'en sert comme cache.</p>
+        </div>
+        <div class="mem-detail">
+          <div class="kv"><span>RAM utilisée</span><b><span data-k="mem_used">—</span> Go sur <span data-k="mem_total">—</span></b></div>
+          <div class="bar big"><i id="mem-bar"></i></div>
+          <div class="kv"><span>Swap (RAM débordée sur le SSD)</span><b><span data-k="swap">—</span> Go sur <span data-k="swap_total">—</span></b></div>
+          <div class="bar big"><i id="swap-bar" class="swap"></i></div>
+          <div class="kv"><span>Mémoire tenue par le GPU</span><b><span data-k="gpu_mem">—</span> Go (réservé <span data-k="gpu_alloc">—</span>)</b></div>
+          <p class="hint">Pas de VRAM séparée sur puce Apple : le GPU puise dans la même RAM.</p>
+          <canvas id="ch-mem" height="120"></canvas>
+        </div>
+      </div>
+      </details>
+      <details class="panel fold">
+        <summary><h2>De quoi est faite ta mémoire</h2><span class="hint" style="margin:0">mis à jour toutes les 20 s</span></summary>
+        <div class="bar stack" id="mem-comp"></div>
+        <div class="legend" id="mem-legend"></div>
+        <p class="hint" id="mem-explain"></p>
+      </details>
+      <details class="panel fold">
+        <summary><h2>Processus les plus gourmands</h2><button class="ghost small" data-settings="monitor">Ouvrir le Moniteur d'activité</button></summary>
+        <div class="procs" id="procs"></div>
+      </details>
       <div class="panel" id="mem-learn">
         <div class="panel-head"><h2>Comprendre ta mémoire</h2><span class="hint" style="margin:0">clique sur un sujet</span></div>
         <p class="hint">Ton Mac a 8 Go de mémoire vive (RAM) : c'est l'espace de travail rapide où vivent les applis ouvertes. Le SSD, lui, est le rangement : plus grand, mais bien plus lent.</p>
@@ -145,19 +172,13 @@
           <details class="explain" id="ex-purge"><summary>Pourquoi « nettoyer la RAM » sert peu</summary><p>Les applis qui promettent de « libérer la RAM » vident surtout le cache de fichiers. Le chiffre baisse, mais macOS le remplit à nouveau aussitôt, et les fichiers se rouvrent plus lentement le temps qu'il se reconstitue.</p><p>Que faire : le seul vrai gain vient de la fermeture des applis qui travaillent pour rien. C'est ce que proposent les boutons de cette page.</p></details>
         </div>
       </div>
-
-      <div class="panel">
-        <div class="panel-head"><h2>Vider le cache disque (purge)</h2>
-          <button class="ghost small" id="purge-btn">Purger…</button></div>
+      <details class="panel fold">
+        <summary><h2>Vider le cache disque (purge)</h2><button class="ghost small" id="purge-btn">Purger…</button></summary>
         <p class="hint">Rend tout de suite disponible la mémoire que macOS utilise comme cache de fichiers (<b id="purge-cache">—</b> en ce moment). Ça ne ferme rien et ne libère pas la mémoire des applis : macOS reremplit ce cache dès que tu ouvres des fichiers, et les premières ouvertures seront un peu plus lentes. Utile surtout avant un gros jeu ou un export. macOS demande ton mot de passe à chaque fois.</p>
         <p class="hint" id="purge-result" hidden></p>
-      </div>
+      </details>
 
-      <div class="panel">
-        <div class="panel-head"><h2>Processus les plus gourmands</h2>
-          <button class="ghost small" data-settings="monitor">Ouvrir le Moniteur d'activité</button></div>
-        <div class="procs" id="procs"></div>
-      </div>
+
     </section>
 
     <!-- ================= STOCKAGE ================= -->

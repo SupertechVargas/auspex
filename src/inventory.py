@@ -222,6 +222,28 @@ def vm_breakdown() -> dict:
         "page": page}
 
 
+def read_disk_io() -> dict | None:
+    """Octets lus / écrits sur le SSD interne depuis le démarrage (statistiques du pilote, sans droits)."""
+    try:
+        out = _run(["/usr/sbin/ioreg", "-c", "IOBlockStorageDriver", "-r", "-k", "Statistics", "-w0"]).decode(errors="replace")
+    except Exception:  # noqa: BLE001
+        return None
+    best = None
+    for m in re.finditer(r'"Statistics" = \{([^}]*)\}', out):
+        st = dict((k, int(v)) for k, v in re.findall(r'"([^"]+)"=(\d+)', m.group(1)))
+        if best is None or st.get("Bytes (Read)", 0) > best.get("Bytes (Read)", 0):   # le SSD interne est de loin le plus lu
+            best = st
+    if not best:
+        return None
+    return {"written": best.get("Bytes (Write)"), "read": best.get("Bytes (Read)"),
+            "errors": best.get("Errors (Write)", 0) + best.get("Errors (Read)", 0)}
+
+
+def boot_time() -> float | None:
+    m = re.search(r"sec = (\d+)", _run(["/usr/sbin/sysctl", "-n", "kern.boottime"]).decode(errors="replace"))
+    return float(m.group(1)) if m else None
+
+
 def rates(prev: dict | None, cur: dict, dt: float) -> dict | None:
     """Débits en octets par minute entre deux relevés (None au premier relevé ou après un redémarrage)."""
     if not prev or dt <= 0:
@@ -356,6 +378,8 @@ class InventoryReader(threading.Thread):
     def __init__(self, state, apps_fn):
         super().__init__(daemon=True)
         self.state, self.apps_fn = state, apps_fn
+        self.on_sample = None      # branché par le serveur sur l'historique (mémoire par appli, écritures SSD)
+        self.top: list[dict] = []
         self.growth = GrowthWatch()
 
     def run(self):
@@ -373,18 +397,25 @@ class InventoryReader(threading.Thread):
                     vols, snaps = read_volumes(), local_snapshots()
                     ext = read_external_disks()
                     try:
-                        self.growth.sample(self.apps_fn().get("apps", []))
-                    except Exception:  # noqa: BLE001
-                        pass
+                        apps = self.apps_fn().get("apps", [])
+                        self.growth.sample(apps)
+                        self.top = [{"name": a["name"], "pid": a["pid"], "rss": a["rss"], "quittable": a.get("quittable")}
+                                    for a in apps[:3]]
+                        if self.on_sample:
+                            self.on_sample(apps, read_disk_io(), dict(prev or {}))
+                    except Exception as e:  # noqa: BLE001
+                        errlog.report("mémoire des applis", e)
                 mem = vm_breakdown()
                 now = time.time()
                 mem["rates"] = rates(prev, mem["counters"], now - prev_t)
+                mem["since_boot"] = dict(mem["counters"])
                 prev, prev_t = mem.pop("counters"), now
                 self.state.set(inv={
                     "ts": time.time(), "pd": read_pd_ports(), "wifi": read_wifi(sp), "bluetooth": read_bluetooth(sp),
                     "displays": read_displays(sp), "power": read_power_settings(sp), "volumes": vols, "snapshots": snaps,
                     "mem": mem, "growing": self.growth.growing(),
                     "usb": read_usb_devices(), "typec": read_typec(), "ext_disks": ext,
+                    "top_apps": self.top, "disk_io": read_disk_io(), "boot": boot_time(),
                 })
             except Exception as e:  # noqa: BLE001
                 errlog.report("inventaire matériel", e)

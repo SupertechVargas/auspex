@@ -472,10 +472,12 @@ def build_snapshot(st: State, cfg: dict) -> dict:
     if mem.get("swap_usage") is not None:
         lvl(mem["swap_usage"] / 1024**3, th["swap_gb"], "swap", "Swap utilisé", " Go", "{:.1f}")
     pl = mem.get("pressure_level")
+    top = [a for a in ((inv or {}).get("top_apps") or []) if a.get("quittable")]
+    who = f" : {top[0]['name']} prend le plus ({top[0]['rss'] / 1024**3:.1f} Go), la fermer libère le plus de place" if top else ""
     if pl == 2:
-        alerts.append({"key": "pressure", "level": "crit", "msg": "Pression mémoire critique (macOS)"})
+        alerts.append({"key": "pressure", "level": "crit", "view": "memory", "msg": "Pression mémoire critique" + who})
     elif pl == 1:
-        alerts.append({"key": "pressure", "level": "warn", "msg": "Pression mémoire élevée (macOS)"})
+        alerts.append({"key": "pressure", "level": "warn", "view": "memory", "msg": "Pression mémoire élevée" + who})
     if smart:
         lvl(smart.get("wear_pct"), th["ssd_wear_pct"], "ssd_wear", "Usure SSD", "%")
         if smart.get("critical_warning"):
@@ -499,10 +501,10 @@ def build_snapshot(st: State, cfg: dict) -> dict:
     im = (inv or {}).get("mem") or {}
     so = (im.get("rates") or {}).get("swapout")
     if so is not None and so > 100 * 1024**2:
-        alerts.append({"key": "swapout", "level": "warn",
+        alerts.append({"key": "swapout", "level": "warn", "view": "memory",
                        "msg": f"Le Mac écrit {so / 1024**2:.0f} Mo/min de mémoire sur le SSD : ferme une grosse appli"})
     for g in ((inv or {}).get("growing") or [])[:2]:
-        alerts.append({"key": f"leak_{g['name']}", "level": "warn",
+        alerts.append({"key": f"leak_{g['name']}", "level": "warn", "view": "memory",
                        "msg": f"{g['name']} grossit sans arrêt (+{g['grow'] / 1024**2:.0f} Mo en {g['minutes']} min) : la redémarrer libère sa mémoire"})
     cond = ((inv or {}).get("power") or {}).get("condition")
     if cond and str(cond).lower() not in ("normal", "good", "bon"):
@@ -887,6 +889,15 @@ def make_handler(hub: Hub, ctx: dict):
                             "watts": (latest.get("power") or {}).get("sys")})
             elif path == "/api/startup":
                 self._json(actions.startup_items())
+            elif path == "/api/appmem":
+                h = ctx.get("history")
+                self._json({"day": h.app_mem_top(24) if h else {"samples": 0, "items": []},
+                            "week": h.app_mem_top(24 * 7) if h else {"samples": 0, "items": []},
+                            "writes": h.writes(30) if h else []})
+            elif path == "/api/login-items":
+                self._json(actions.login_items())
+            elif path == "/api/tabs":
+                self._json(actions.browser_tabs())
             elif path == "/api/vm":
                 self._json(actions.vm_snapshot())
             elif path == "/api/scan":
@@ -1047,6 +1058,17 @@ def make_handler(hub: Hub, ctx: dict):
                 actions.reveal(p)
                 return self._json({"ok": True})
 
+            if path == "/api/tabs/close":
+                try:
+                    ok, msg = actions.close_tab(str(body.get("browser")), int(body.get("w")), int(body.get("t")), str(body.get("url") or ""))
+                except (TypeError, ValueError):
+                    return self._json({"ok": False, "msg": "demande invalide"}, 400)
+                log_act("Fermeture d'onglet", f"{body.get('browser')} : {str(body.get('title') or '')[:80]}", ok)
+                return self._json({"ok": ok, "msg": msg})
+            if path == "/api/startup/toggle":
+                ok, msg = actions.toggle_agent(str(body.get("label") or ""), bool(body.get("enable")))
+                log_act("Réactivation au démarrage" if body.get("enable") else "Désactivation au démarrage", msg, ok)
+                return self._json({"ok": ok, "msg": msg})
             if path == "/api/quit-app":
                 try:
                     pid = int(body.get("pid"))
@@ -1178,7 +1200,8 @@ def main():
         disk_reader.start()
         NetReader(st, cfg["internet_host"], cfg["internet_port"]).start()
         hw.HwReader(st).start()
-        inventory.InventoryReader(st, actions.apps_and_procs).start()
+        inv_reader = inventory.InventoryReader(st, actions.apps_and_procs)
+        inv_reader.start()
 
     log_dir = None
     if args.log:
@@ -1197,6 +1220,7 @@ def main():
         hd = log_dir or HERE / "logs"
         hd.mkdir(parents=True, exist_ok=True)
         hist = history.History(hd / "history.db")
+        inv_reader.on_sample = hist.feed_apps
     threading.Thread(target=aggregator, args=(st, hub, cfg, log_dir, hist), daemon=True).start()
 
     env_tok = os.environ.get("AUSPEX_TOKEN", "")

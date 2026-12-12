@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS outage (id INTEGER PRIMARY KEY, start REAL, end REAL,
 CREATE TABLE IF NOT EXISTS energy (ts INTEGER, name TEXT, power REAL, cpu REAL);
 CREATE INDEX IF NOT EXISTS energy_ts ON energy(ts);
 CREATE TABLE IF NOT EXISTS action (ts REAL, what TEXT, detail TEXT, ok INTEGER);
+CREATE TABLE IF NOT EXISTS appmem (ts INTEGER, name TEXT, rss REAL);
+CREATE INDEX IF NOT EXISTS appmem_ts ON appmem(ts);
+CREATE TABLE IF NOT EXISTS writes (day TEXT PRIMARY KEY, ssd REAL, swap REAL);
 """
 
 
@@ -61,6 +64,8 @@ class History:
         self.open_outage: int | None = None
         self.last_batt_day = None
         self.last_prune = 0.0
+        self.last_apps = 0.0
+        self.io_prev: dict | None = None
         threading.Thread(target=self._energy_loop, daemon=True).start()
 
     # ------------------------------------------------------------------ écriture
@@ -185,6 +190,42 @@ class History:
             except Exception as e:  # noqa: BLE001
                 print(f"[énergie] {e}")
 
+    def feed_apps(self, apps: list[dict], disk_io: dict | None, vm: dict):
+        """Toutes les minutes (fil de l'inventaire) : mémoire des applis (gardée toutes les 5 min) et écritures du jour."""
+        now = time.time()
+        if now - self.last_apps >= 290:
+            rows = [(int(now), a["name"][:60], a["rss"]) for a in apps[:15] if a.get("rss")]
+            with self.lock:
+                self.db.executemany("INSERT INTO appmem VALUES (?,?,?)", rows)
+            self.last_apps = now
+        cur = {"ssd": (disk_io or {}).get("written"), "swap": vm.get("swapout")}
+        if self.io_prev is not None:
+            d = {}
+            for k, v in cur.items():
+                p = self.io_prev.get(k)
+                d[k] = 0 if v is None or p is None else (v - p if v >= p else v)   # compteur remis à zéro au redémarrage
+            if d["ssd"] or d["swap"]:
+                day = date.today().isoformat()
+                with self.lock:
+                    self.db.execute("INSERT INTO writes VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET "
+                                    "ssd = ssd + excluded.ssd, swap = swap + excluded.swap", (day, d["ssd"], d["swap"]))
+        self.io_prev = cur
+
+    def app_mem_top(self, hours: float = 24, n: int = 8) -> dict:
+        t0 = time.time() - hours * 3600
+        with self.lock:
+            samples = self.db.execute("SELECT COUNT(DISTINCT ts) FROM appmem WHERE ts >= ?", (t0,)).fetchone()[0]
+            rows = self.db.execute("SELECT name, SUM(rss), MAX(rss), COUNT(*) FROM appmem WHERE ts >= ? "
+                                   "GROUP BY name ORDER BY SUM(rss) DESC LIMIT ?", (t0, n)).fetchall()
+        return {"samples": samples, "hours": hours,
+                "items": [{"name": a, "avg": b / max(1, samples), "max": c, "seen_pct": round(100 * d / max(1, samples))}
+                          for a, b, c, d in rows]}
+
+    def writes(self, days: int = 30) -> list[dict]:
+        with self.lock:
+            rows = self.db.execute("SELECT day, ssd, swap FROM writes ORDER BY day DESC LIMIT ?", (days,)).fetchall()
+        return [{"day": a, "ssd": b, "swap": c} for a, b, c in rows]
+
     def log_action(self, what: str, detail: str, ok: bool):
         with self.lock:
             self.db.execute("INSERT INTO action VALUES (?,?,?,?)", (time.time(), what, detail[:300], int(ok)))
@@ -194,6 +235,8 @@ class History:
         with self.lock:
             self.db.execute("DELETE FROM minute WHERE ts < ?", (limit,))
             self.db.execute("DELETE FROM energy WHERE ts < ?", (limit,))
+            self.db.execute("DELETE FROM appmem WHERE ts < ?", (limit,))
+            self.db.execute("DELETE FROM writes WHERE day < ?", (date.fromtimestamp(time.time() - 400 * 86400).isoformat(),))
             self.db.execute("DELETE FROM outage WHERE start < ?", (time.time() - 365 * 86400,))
             self.db.execute("DELETE FROM action WHERE ts < ?", (time.time() - 365 * 86400,))
         self.last_prune = time.time()

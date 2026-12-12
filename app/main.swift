@@ -495,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             c.title = level == "crit" ? L("Auspex : alerte", "Auspex: alert") : L("Auspex : attention", "Auspex: warning")
             c.body = msg
             c.sound = level == "crit" ? .default : nil
+            if let v = a["view"] as? String { c.userInfo = ["view": v] }
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
         }
         for k in alertSeen.keys where !current.contains(k) { alertSeen[k] = 0 }
@@ -503,7 +504,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
                                 withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner, .sound]) }
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse,
-                                withCompletionHandler done: @escaping () -> Void) { showWindow(); done() }
+                                withCompletionHandler done: @escaping () -> Void) {
+        // Un clic ouvre directement la bonne page (ex. Mémoire pour une alerte de pression).
+        let v = (r.notification.request.content.userInfo["view"] as? String ?? "").filter { $0.isLetter }
+        let had = window != nil
+        showWindow()
+        if !v.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (had ? 0 : 1.5)) {
+                self.webView?.evaluateJavaScript("location.hash = '#\(v)'", completionHandler: nil)
+            }
+        }
+        done()
+    }
 
     @objc func toggleLogin() { setLogin(SMAppService.mainApp.status != .enabled) }
     // MARK: réglages de l'app
