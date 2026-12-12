@@ -362,6 +362,12 @@ function renderPower(s) {
     $("#bh-wh").txt = b.wh_full ? `${nf(b.wh_full, 1)} Wh (${b.full_mah} mAh)` : "—";
     $("#bh-rem").txt = b.remaining_mah ? `${b.remaining_mah} mAh${b.pct != null ? ` (${b.pct} %)` : ""}` : "—";
     const cond = s.inv && s.inv.power && s.inv.power.condition;
+    const bx = b.extra || {};
+    $("#bh-temp").txt = bx.temp_c != null ? T(`${nf(bx.temp_c, 1)} °C${bx.life_avg_c != null ? ` (moyenne de sa vie : ${nf(bx.life_avg_c, 1)} °C)` : ""}`,
+      `${nf(bx.temp_c, 1)} °C${bx.life_avg_c != null ? ` (lifetime average: ${nf(bx.life_avg_c, 1)} °C)` : ""}`) : "—";
+    $("#bh-life").txt = bx.life_max_c != null ? `${nf(bx.life_max_c, 1)} °C / ${nf(bx.life_min_c, 1)} °C` : "—";
+    $("#bh-cells").txt = bx.cell_spread_mv != null ? T(`${bx.cell_spread_mv <= 30 ? "bon" : bx.cell_spread_mv <= 80 ? "correct" : "déséquilibré"} (${bx.cells_mv.length} cellules, écart ${bx.cell_spread_mv} mV)`,
+      `${bx.cell_spread_mv <= 30 ? "good" : bx.cell_spread_mv <= 80 ? "fair" : "unbalanced"} (${bx.cells_mv.length} cells, ${bx.cell_spread_mv} mV apart)`) : "—";
     $("#bh-cond").txt = cond ? ({ Good: "Normal", Fair: "Correct", Poor: "Faible", "Service Recommended": "Réparation recommandée" }[cond] || cond) : "—";
     $("#bh-note").txt = b.health_pct >= 80 ? "En bon état : Apple considère une batterie usée sous 80 %." : "Usure avancée : Apple recommande un remplacement sous 80 %.";
   }

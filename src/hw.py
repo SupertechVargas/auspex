@@ -75,7 +75,57 @@ def read_battery() -> dict | None:
         "remaining_mah": bd.get("RemainingCapacity") or bd.get("AppleRawCurrentCapacity"),
         "wh_full": round(full * volts / 1e6, 1) if full and volts else None,
         "plugs": sum(int(p.get("PortControllerAttachCount") or 0) for p in d.get("PortControllerInfo") or []) or None,
+        "extra": read_battery_extra(),
     }
+
+
+_extra_cache: dict = {"t": 0.0, "v": None}
+
+
+def read_battery_extra() -> dict | None:
+    """Température, cellules et souvenirs de la batterie (comme coconutBattery). Relu toutes les 60 s."""
+    if time.time() - _extra_cache["t"] < 60:
+        return _extra_cache["v"]
+    out = None
+    try:
+        tree = plistlib.loads(_run(["/usr/sbin/ioreg", "-rlw0", "-a", "-c", "AppleSmartBattery"]))[0]
+        temps, cells, life = [], [], {}
+
+        def walk(x):
+            if isinstance(x, dict):
+                bd = x.get("BatteryData")
+                if isinstance(bd, dict):
+                    if isinstance(bd.get("Temperature"), int):
+                        temps.append(bd["Temperature"])
+                    if isinstance(bd.get("CellVoltage"), int):
+                        cells.append(bd["CellVoltage"])
+                    if isinstance(bd.get("LifetimeData"), dict):
+                        life.update({k: v for k, v in bd["LifetimeData"].items() if isinstance(v, int)})
+                for v in x.values():
+                    walk(v)
+            elif isinstance(x, list):
+                for v in x:
+                    walk(v)
+        walk(tree)
+
+        def deg(v):   # dixièmes de degré, parfois écrits comme un entier non signé
+            if not isinstance(v, int):
+                return None
+            if v > 2**63:
+                v -= 2**64
+            return v / 10 if -500 < v < 1000 else None
+        out = {
+            "temp_c": temps[0] / 100 if temps and 0 < temps[0] < 10000 else None,
+            "cells_mv": cells or None,
+            "cell_spread_mv": max(cells) - min(cells) if len(cells) > 1 else None,
+            "life_max_c": deg(life.get("MaximumTemperature")),
+            "life_min_c": deg(life.get("MinimumTemperature")),
+            "life_avg_c": deg(life.get("AverageTemperature")),
+        }
+    except Exception:  # noqa: BLE001
+        out = None
+    _extra_cache.update(t=time.time(), v=out)
+    return out
 
 
 def _speed(s: str | None) -> str | None:
