@@ -71,6 +71,10 @@ def read_battery() -> dict | None:
         "min_to_full": t_full if isinstance(t_full, int) and 0 < t_full < 65535 else None,
         "min_to_empty": t_empty if isinstance(t_empty, int) and 0 < t_empty < 65535 else None,
         "adapter": adapter,
+        "nominal_mah": bd.get("NominalChargeCapacity"),
+        "remaining_mah": bd.get("RemainingCapacity") or bd.get("AppleRawCurrentCapacity"),
+        "wh_full": round(full * volts / 1e6, 1) if full and volts else None,
+        "plugs": sum(int(p.get("PortControllerAttachCount") or 0) for p in d.get("PortControllerInfo") or []) or None,
     }
 
 

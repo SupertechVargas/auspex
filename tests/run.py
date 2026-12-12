@@ -168,6 +168,28 @@ class Server(unittest.TestCase):
             c.close()
 
 
+class Inventory(unittest.TestCase):
+    """Inventaire matériel : décodage USB-PD et repérage des fuites mémoire, sans dépendre du Mac."""
+
+    def test_decode_pdo(self):
+        import inventory
+        # 20 V / 4,35 A (profil fixe) : tension par pas de 50 mV, courant par pas de 10 mA
+        v = (400 << 10) | 435
+        self.assertEqual(inventory.decode_pdo(v), {"type": "fixe", "v": 20.0, "a": 4.35, "w": 87.0})
+        self.assertIsNone(inventory.decode_pdo(0))
+
+    def test_growth_watch(self):
+        import inventory
+        g = inventory.GrowthWatch()
+        for i in range(12):
+            g.hist.setdefault("x", __import__("collections").deque(maxlen=31)).append(
+                (i * 60.0, (500 + 60 * i) * 1024**2, "Appli", 42))
+            g.hist.setdefault("y", __import__("collections").deque(maxlen=31)).append(
+                (i * 60.0, (900 + (30 if i % 2 else 0)) * 1024**2, "Stable", 43))
+        names = [a["name"] for a in g.growing()]
+        self.assertEqual(names, ["Appli"])
+
+
 class Web(unittest.TestCase):
     """Interface : syntaxe JavaScript, widgets bien déclarés, traduction."""
 

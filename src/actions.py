@@ -46,6 +46,17 @@ INSTALLER_EXT = {".dmg", ".pkg", ".iso", ".xip", ".mpkg"}
 BIG_FILE_MIN = 300 * 1024**2
 BIG_FILE_ROOTS = ["Downloads", "Desktop", "Documents", "Movies", "Music", "Pictures"]
 SKIP_BUNDLES = (".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".fcpbundle", ".imovielibrary")
+OLD_DOWNLOAD_DAYS = 90
+UNUSED_APP_DAYS = 60
+OLD_SCREENSHOT_DAYS = 30
+SCREENSHOT_PREFIXES = ("Capture d’écran", "Capture d'écran", "Enregistrement de l’écran", "Enregistrement de l'écran",
+                       "Screenshot", "Screen Recording")
+# Carte « où va la place » : dossiers mesurés. Les dossiers que macOS protège (Containers, Mail, Messages…)
+# ne sont pas parcourus : les lire ferait apparaître des demandes d'autorisation.
+MAP_HOME = [("Desktop", "Bureau"), ("Documents", "Documents"), ("Downloads", "Téléchargements"),
+            ("Movies", "Films"), ("Music", "Musique"), ("Pictures", "Images"), ("Applications", "Applications (perso)")]
+MAP_LIBRARY = [("Library/Application Support", "Données des applis"), ("Library/Caches", "Caches"),
+               ("Library/Logs", "Journaux"), ("Library/Developer", "Outils de développement")]
 
 
 # --------------------------------------------------------------------------
@@ -79,6 +90,47 @@ def tree_size(path: Path, deadline: float | None = None) -> int:
         except OSError:
             continue
     return total
+
+
+def unused_apps(now: float, deadline: float) -> list[tuple[Path, int, int | None]]:
+    """Applis (dans /Applications et ~/Applications) pas ouvertes depuis UNUSED_APP_DAYS jours.
+    Renvoie (chemin, taille, jours depuis la dernière ouverture ou None si jamais ouverte)."""
+    from datetime import datetime
+    apps = []
+    for root in (Path("/Applications"), HOME / "Applications"):
+        try:
+            apps += [p for p in root.iterdir() if p.suffix == ".app" and not p.is_symlink()]
+        except OSError:
+            pass
+    if not apps:
+        return []
+    try:
+        raw = subprocess.run(["/usr/bin/mdls", "-name", "kMDItemLastUsedDate", "-raw", *map(str, apps)],
+                             capture_output=True, timeout=20).stdout.decode(errors="replace")
+    except Exception:  # noqa: BLE001
+        return []
+    dates = raw.split("\0")
+    out = []
+    for app, d in zip(apps, dates):
+        if time.time() > deadline:
+            break
+        d = d.strip()
+        if d and d != "(null)":
+            try:
+                last = datetime.strptime(d, "%Y-%m-%d %H:%M:%S %z").timestamp()
+            except ValueError:
+                continue
+        else:
+            try:
+                last = None if now - os.lstat(app).st_birthtime > UNUSED_APP_DAYS * 86400 else now
+            except (OSError, AttributeError):
+                continue
+        if last is not None and now - last < UNUSED_APP_DAYS * 86400:
+            continue
+        size = tree_size(app, now + 60)
+        if size >= 50 * 1024**2:
+            out.append((app, size, None if last is None else int((now - last) / 86400)))
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -211,6 +263,61 @@ class Scanner:
             cats.append({"key": "big", "title": "Gros fichiers personnels", "icon": "file",
                          "desc": "Fichiers de plus de 300 Mo dans tes dossiers. À trier toi-même.",
                          "items": big[:30]})
+            # 5 bis. Vieux téléchargements et anciennes captures d'écran
+            self._set("Vieux téléchargements", 0.7)
+            now = time.time()
+            old = []
+            try:
+                for p in sorted(dl.iterdir()):
+                    if p.name.startswith(".") or p.is_symlink() or p.suffix.lower() in INSTALLER_EXT:
+                        continue
+                    try:
+                        st = os.lstat(p)
+                    except OSError:
+                        continue
+                    last_use = max(st.st_mtime, st.st_atime)
+                    if now - last_use > OLD_DOWNLOAD_DAYS * 86400:
+                        size = tree_size(p, now + 5)
+                        if size >= 1024 * 1024:
+                            old.append(self._item(items, p, p.name, size, True,
+                                                  f"Pas ouvert depuis {int((now - last_use) / 86400)} jours."))
+            except OSError:
+                pass
+            old.sort(key=lambda x: -x["size"])
+            cats.append({"key": "olddl", "title": f"Téléchargements oubliés (plus de {OLD_DOWNLOAD_DAYS} jours)", "icon": "clock",
+                         "desc": "Fichiers de Téléchargements que tu n'as ni ouverts ni modifiés depuis 3 mois. À vérifier avant de jeter.",
+                         "items": old[:40]})
+            shots = []
+            for root in (HOME / "Desktop", HOME / "Pictures/Screenshots"):
+                try:
+                    entries = list(root.iterdir())
+                except OSError:
+                    continue
+                for p in entries:
+                    if not p.name.startswith(SCREENSHOT_PREFIXES) or p.is_symlink():
+                        continue
+                    try:
+                        st = os.lstat(p)
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(st.st_mode) and now - st.st_mtime > OLD_SCREENSHOT_DAYS * 86400:
+                        shots.append(self._item(items, p, p.name, st.st_blocks * 512, True,
+                                                f"Prise il y a {int((now - st.st_mtime) / 86400)} jours."))
+            shots.sort(key=lambda x: -x["size"])
+            cats.append({"key": "shots", "title": f"Anciennes captures d'écran (plus de {OLD_SCREENSHOT_DAYS} jours)", "icon": "image",
+                         "desc": "Captures et enregistrements d'écran restés sur le Bureau.",
+                         "items": shots[:60]})
+            # 5 ter. Applis peu utilisées (lecture seule : on passe par le désinstalleur)
+            self._set("Applis peu utilisées", 0.75)
+            unused = []
+            for app, size, days in unused_apps(now, time.time() + 30):
+                note = (f"Pas ouverte depuis {days} jours." if days is not None else "Jamais ouverte depuis son installation.") \
+                    + " Pour l'enlever proprement : Outils → Désinstaller une appli."
+                unused.append(self._item(items, app, app.stem, size, False, note))
+            unused.sort(key=lambda x: -x["size"])
+            cats.append({"key": "unusedapps", "title": f"Applis peu utilisées (plus de {UNUSED_APP_DAYS} jours)", "icon": "box",
+                         "desc": "Applis installées que tu n'ouvres plus. Le désinstalleur d'Auspex les enlève avec leurs fichiers cachés.",
+                         "items": unused[:30]})
             # 6. Gros dossiers d'applis (lecture seule)
             self._set("Données des applications", 0.8)
             asup = []
@@ -235,7 +342,17 @@ class Scanner:
             for c in cats:
                 c["total"] = sum(i["size"] for i in c["items"] if i["trashable"])
                 c["total_all"] = sum(i["size"] for i in c["items"])
-            result = {"ts": time.time(), "categories": cats}
+            # 7. Carte : où va la place (lecture seule)
+            self._set("Carte du disque", 0.9)
+            fmap = []
+            for rel, label in MAP_HOME + MAP_LIBRARY:
+                pth = HOME / rel
+                if pth.exists() and not pth.is_symlink():
+                    fmap.append({"label": label, "path": "~/" + rel, "size": tree_size(pth, time.time() + 15)})
+            fmap.append({"label": "Applications (toutes)", "path": "/Applications",
+                         "size": tree_size(Path("/Applications"), time.time() + 15)})
+            fmap.sort(key=lambda x: -x["size"])
+            result = {"ts": time.time(), "categories": cats, "map": fmap}
             with self.lock:
                 self.items, self.result = items, result
             self._set("Terminé", 1.0)

@@ -56,6 +56,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # nécessaire avec « python3 -I »
 import actions
 import hw  # noqa: E402
+import inventory  # noqa: E402
 import uninstall  # noqa: E402
 import checkup  # noqa: E402
 import diag  # noqa: E402
@@ -155,6 +156,7 @@ class State:
         self.smart_status = "non vérifié"
         self.net: dict = {}
         self.hw: dict = {}
+        self.inv: dict = {}
 
     def set(self, **kw):
         with self.lock:
@@ -403,7 +405,7 @@ class DemoReader(threading.Thread):
 def build_snapshot(st: State, cfg: dict) -> dict:
     with st.lock:
         m = st.macmon or {}
-        disk, smart, net, hw = dict(st.disk), st.smart, dict(st.net), dict(st.hw)
+        disk, smart, net, hw, inv = dict(st.disk), st.smart, dict(st.net), dict(st.hw), dict(st.inv)
         status = {"macmon": st.macmon_status, "smart": st.smart_status}
         stale = st.macmon_ts and time.time() - st.macmon_ts > 10
     if stale:
@@ -439,6 +441,7 @@ def build_snapshot(st: State, cfg: dict) -> dict:
                   "dc_in": m.get("dc_in_power"), "battery_pct": m.get("battery_percent"),
                   "charging": m.get("battery_charging"), "plugged": m.get("battery_plugged")},
         "hw": hw,
+        "inv": inv,
         "fans": m.get("fans") or [],
         "uptime": m.get("uptime"),
         "th": th,
@@ -1154,6 +1157,7 @@ def main():
         disk_reader.start()
         NetReader(st, cfg["internet_host"], cfg["internet_port"]).start()
         hw.HwReader(st).start()
+        inventory.InventoryReader(st, actions.apps_and_procs).start()
 
     log_dir = None
     if args.log:

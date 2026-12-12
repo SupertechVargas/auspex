@@ -307,6 +307,18 @@ const fmtW = w => w == null ? "—" : nf(w, w < 10 ? 1 : 0) + " W";
 const fmtMin = m => m == null ? "—" : m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`;
 const PORT_ICO = `<svg viewBox="0 0 38 38"><rect x="6" y="13" width="26" height="12" rx="6"/><path d="M12 19h14"/></svg>`;
 let usbKnown = null;
+function portDetail(pd, plugged) {
+  const c = pd.contract ? pd.pdos[pd.contract - 1] : null;
+  const best = pd.pdos.reduce((m, x) => x.w > (m ? m.w : 0) ? x : m, null);
+  const issues = (pd.shorts || 0) + (pd.hard_resets || 0) + (pd.errors || 0);
+  return `<div class="pdc">
+    ${c && pd.connected ? `<small>${T("Alimentation négociée", "Negotiated power")} : <b>${nf(c.v, 0)} V · ${nf(c.a, 2)} A = ${nf(c.w, 0)} W</b></small>`
+      : best ? `<small>${T("Dernier chargeur sur ce port", "Last charger on this port")} : <b>${nf(best.w, 0)} W max</b></small>` : `<small>${T("Aucun chargeur utilisé sur ce port", "No charger used on this port yet")}</small>`}
+    <small>${T("Branchements comptés par le port", "Connections counted by the port")} : ${pd.attach ?? "?"}</small>
+    <small class="${issues ? "warn" : ""}">${issues ? T(`${pd.shorts || 0} court-circuit, ${pd.hard_resets || 0} réinitialisation, ${pd.errors || 0} erreur : essaie un autre câble`, `${pd.shorts || 0} short circuit, ${pd.hard_resets || 0} reset, ${pd.errors || 0} error: try another cable`)
+      : T("Aucun court-circuit ni erreur : port en bon état", "No short circuit or error: port in good shape")}</small>
+  </div>`;
+}
 function renderPower(s) {
   const p = s.power, hw = s.hw || {}, b = hw.battery || {};
   const plugged = !!(b.plugged ?? p.plugged);
@@ -333,6 +345,10 @@ function renderPower(s) {
     $("#bh-v").textContent = b.volts ? nf(b.volts, 2) + " V" : "—";
     $("#bh-a").textContent = b.amps != null ? `${nf(b.amps, 2)} A (${b.watts > 0 ? "+" : ""}${nf(b.watts, 1)} W)` : "—";
     $("#bh-t").textContent = plugged ? (b.min_to_full ? `pleine dans ${fmtMin(b.min_to_full)}` : b.full ? "pleine" : "—") : fmtMin(b.min_to_empty);
+    $("#bh-wh").textContent = b.wh_full ? `${nf(b.wh_full, 1)} Wh (${b.full_mah} mAh)` : "—";
+    $("#bh-rem").textContent = b.remaining_mah ? `${b.remaining_mah} mAh${b.pct != null ? ` (${b.pct} %)` : ""}` : "—";
+    const cond = s.inv && s.inv.power && s.inv.power.condition;
+    $("#bh-cond").textContent = cond ? ({ Good: "Normal", Fair: "Correct", Poor: "Faible", "Service Recommended": "Réparation recommandée" }[cond] || cond) : "—";
     $("#bh-note").textContent = b.health_pct >= 80 ? "En bon état : Apple considère une batterie usée sous 80 %." : "Usure avancée : Apple recommande un remplacement sous 80 %.";
   }
   // chargeur
@@ -346,9 +362,17 @@ function renderPower(s) {
      <div class="pd">${ad.profiles.map((q, i) => `<span class="${i === ad.profile_used ? "on" : ""}">${nf(q.v, 0)} V · ${nf(q.a, 2)} A = ${nf(q.v * q.a, 0)} W</span>`).join("")}</div>` : ""}`;
   // ports
   const ports = hw.ports || [];
-  $("#ports").innerHTML = ports.length ? ports.map(q => `<div class="port ${q.busy ? "busy" : ""}">${PORT_ICO}
+  const pds = (s.inv && s.inv.pd) || [];
+  $("#ports").innerHTML = ports.length ? ports.map((q, i) => {
+    const pd0 = pds.find(x => String(x.n) === String(q.id)) || pds[i];
+    // contrat de charge actif seulement si le Mac est vraiment sur secteur
+    const pd = pd0 && { ...pd0, connected: plugged && !!pd0.contract };
+    const busy = q.busy || (pd && pd.connected);
+    return `<div class="port ${busy ? "busy" : ""}">${PORT_ICO}
       <b>Port ${esc(q.id)} · ${esc(q.kind)}</b><small>${esc(q.speed || "")}</small>
-      <small>${q.busy ? (q.devices.length ? q.devices.map(d => esc(d.name)).join(", ") : "appareil branché") : "libre"}</small></div>`).join("")
+      <small>${busy ? (q.devices.length ? q.devices.map(d => esc(d.name)).join(", ") : pd && pd.connected ? T("chargeur branché", "charger connected") : "appareil branché") : "libre"}</small>
+      ${pd ? portDetail(pd) : ""}</div>`;
+  }).join("")
     : `<p class="empty">Aucun port Thunderbolt détecté.</p>`;
   const usb = hw.usb || [];
   const row = (d, child) => `<div class="usb-dev ${child ? "child" : ""}"><span>${esc(d.name || "Appareil")}${d.vendor ? ` <small>· ${esc(d.vendor)}</small>` : ""}</span>
@@ -362,6 +386,98 @@ function renderPower(s) {
     for (const nm of usbKnown) if (!names.has(nm)) toast(`Débranché : ${esc(nm)}`);
   }
   if (hw.ts) usbKnown = names;
+}
+
+// ---------------------------------------------------------------- inventaire détaillé (mémoire, SSD, matériel)
+// Les phrases qui contiennent des valeurs sont écrites dans les deux langues ici ; les libellés fixes passent par i18n.js.
+const T = (fr, en) => LANG === "en" ? en : fr;
+let invTs = 0;
+const legend = parts => parts.map(x => `<span><i style="background:${x.c}"></i>${esc(x.label)} <b>${fmtBytes(x.bytes)}</b></span>`).join("");
+const plural = (n, fr, en) => n > 1 ? T(fr + "s", en + "s") : T(fr, en);
+function renderInv(s) {
+  const inv = s.inv;
+  if (!inv || !inv.ts || inv.ts === invTs) return;
+  invTs = inv.ts;
+  // mémoire
+  const mem = inv.mem;
+  if (mem && mem.total) {
+    const col = { app: C.cobalt, wired: C.gpu, compressed: C.amber, cached: C.teal, other: C.ink3, free: C.line };
+    const parts = mem.parts.map(x => ({ ...x, c: col[x.key] }));
+    $("#mem-comp").innerHTML = parts.map(x => `<i style="width:${100 * x.bytes / mem.total}%;background:${x.c}" title="${esc(x.label)}"></i>`).join("");
+    $("#mem-legend").innerHTML = legend(parts);
+    const cached = mem.parts.find(x => x.key === "cached").bytes, comp = mem.parts.find(x => x.key === "compressed").bytes;
+    $("#mem-explain").textContent = T(
+      `Le cache de fichiers (${fmtBytes(cached)}) se libère tout seul dès qu'une appli a besoin de place : ce n'est pas de la mémoire perdue. `
+      + (comp > 0 ? `La partie compressée loge ${fmtBytes(mem.compressed_raw)} de données dans ${fmtBytes(comp)} : le Mac se serre pour éviter d'écrire sur le SSD. ` : "")
+      + "Seules les applis se récupèrent vraiment, en les fermant.",
+      `The file cache (${fmtBytes(cached)}) is released on its own as soon as an app needs room: it isn't wasted memory. `
+      + (comp > 0 ? `The compressed part holds ${fmtBytes(mem.compressed_raw)} of data in ${fmtBytes(comp)}: the Mac squeezes to avoid writing to the SSD. ` : "")
+      + "Only app memory can really be recovered, by quitting apps.");
+  }
+  const grow = inv.growing || [];
+  $("#mem-grow").innerHTML = grow.length ? grow.map(g => `<div class="grow-row"><span><b>${esc(g.name)}</b></span>
+      <span class="up">${T(`+${fmtBytes(g.grow)} en ${g.minutes} min`, `+${fmtBytes(g.grow)} in ${g.minutes} min`)}</span><span>${fmtBytes(g.rss)}</span></div>`).join("")
+    : `<p class="empty">${T("Rien d'anormal pour l'instant (il faut une dizaine de minutes de recul).", "Nothing unusual so far (it needs about ten minutes of data).")}</p>`;
+  // SSD
+  const v = inv.volumes;
+  if (v && v.total) {
+    const col = { Data: C.cobalt, System: C.gpu, Preboot: C.amber, Recovery: C.ink3, VM: C.teal, Update: C.red };
+    const parts = v.volumes.filter(x => x.used > 50e6).map(x => ({ label: x.label, bytes: x.used, c: col[x.role] || C.ink3 }))
+      .concat([{ label: "Libre", bytes: v.free, c: C.line }]);
+    $("#vol-bar").innerHTML = parts.map(x => `<i style="width:${100 * x.bytes / v.total}%;background:${x.c}" title="${esc(x.label)}"></i>`).join("");
+    $("#vol-legend").innerHTML = legend(parts);
+    $("#vol-total").textContent = T(`${fmtBytes(v.total)} au total`, `${fmtBytes(v.total)} in total`);
+    const pre = v.volumes.find(x => x.role === "Preboot"), n = inv.snapshots || 0;
+    $("#vol-note").textContent = (v.preboot_big && pre ? T(
+        `Le volume Démarrage (Preboot) pèse ${fmtBytes(pre.used)}. C'est macOS qui le gère (fichiers de démarrage, composants système téléchargés) : on ne peut rien y supprimer à la main sans risque. Il se réduit parfois après une mise à jour de macOS ou un redémarrage. `,
+        `The Preboot volume takes ${fmtBytes(pre.used)}. macOS manages it (startup files, downloaded system components): nothing in it can be safely deleted by hand. It sometimes shrinks after a macOS update or a restart. `) : "")
+      + (n ? T(`${n} instantané${n > 1 ? "s" : ""} Time Machine local en plus : macOS les efface tout seul quand la place manque. `,
+               `${n} local Time Machine snapshot${n > 1 ? "s" : ""} on top: macOS deletes them on its own when space runs low. `)
+           : T("Aucun instantané Time Machine local. ", "No local Time Machine snapshot. "))
+      + T("Seule la partie « Tes données et tes applis » se nettoie avec l'analyse ci-dessous.", "Only the \"Your data and apps\" part can be cleaned with the scan below.");
+  }
+  // Wi-Fi
+  const w = inv.wifi;
+  if (w) {
+    const bars = w.snr == null ? 0 : w.snr >= 40 ? 4 : w.snr >= 25 ? 3 : w.snr >= 15 ? 2 : 1;
+    const q = { excellente: T("excellente", "excellent"), bonne: T("bonne", "good"), moyenne: T("moyenne", "fair"), faible: T("faible", "weak") }[w.quality] || "—";
+    $("#hw-wifi").innerHTML = !w.connected ? `<p class="empty">${T("Wi-Fi non connecté.", "Wi-Fi not connected.")}</p>` : `
+      <div class="kv"><span>Qualité du signal</span><b><span class="sig">${[1, 2, 3, 4].map(i => `<i class="${i <= bars ? "on" : ""}" style="height:${i * 3 + 2}px"></i>`).join("")}</span>${q}</b></div>
+      <div class="kv"><span>Signal / bruit</span><b>${w.signal} dBm / ${w.noise} dBm (${T("marge", "margin")} ${w.snr} dB)</b></div>
+      <div class="kv"><span>Débit de la liaison</span><b>${w.rate ? nf(w.rate, 0) + T(" Mbit/s", " Mbps") : "—"}</b></div>
+      <div class="kv"><span>Bande et canal</span><b>${w.band_ghz ? w.band_ghz + " GHz" : "—"} · ${T("canal", "channel")} ${w.channel ?? "—"} · ${w.width_mhz ?? "—"} MHz</b></div>
+      <div class="kv"><span>Norme</span><b>${esc(w.phy || "—")}${/ax/.test(w.phy || "") ? " (Wi-Fi 6)" : /ac/.test(w.phy || "") ? " (Wi-Fi 5)" : ""}</b></div>
+      <div class="kv"><span>Sécurité</span><b>${esc(w.security || "—")}</b></div>
+      <p class="hint">${w.snr != null && w.snr < 25
+        ? T("Marge faible : rapproche-toi de la box ou évite les murs épais pour gagner en débit et en stabilité.", "Low margin: move closer to the router or avoid thick walls to gain speed and stability.")
+        : T("Marge correcte : le Wi-Fi n'est pas le point faible.", "Good margin: Wi-Fi isn't the weak point.")}</p>`;
+  }
+  // Bluetooth
+  const bt = inv.bluetooth;
+  if (bt) {
+    const batt = d => Object.entries(d.battery || {}).filter(([, x]) => x != null).map(([k, x]) => `${k === "main" ? "" : k + " "}${x} %`).join(" · ");
+    $("#hw-bt").innerHTML = `<div class="kv"><span>État</span><b>${bt.on ? T("Activé", "On") : T("Désactivé", "Off")}</b></div>`
+      + (bt.devices.length ? bt.devices.map(d => `<div class="kv"><span>${esc(d.name)}${d.connected ? "" : ` <small>${T("(pas connecté)", "(not connected)")}</small>`}</span><b>${esc(batt(d)) || (d.connected ? T("connecté", "connected") : "—")}</b></div>`).join("")
+        : `<p class="hint">${bt.on ? T("Aucun appareil associé.", "No paired device.")
+          : T("Désactivé : ça économise un peu de batterie. Les appareils associés apparaîtront ici quand tu le rallumeras.", "Off: it saves a little battery. Paired devices will show up here when you turn it back on.")}</p>`);
+  }
+  // écrans
+  const ds = inv.displays || [];
+  $("#hw-disp").innerHTML = ds.length ? ds.map(d => `
+      <div class="kv"><span>${d.internal ? T("Écran intégré", "Built-in display") : esc(d.name || T("Écran externe", "External display"))}${d.main ? ` <small>${T("(principal)", "(main)")}</small>` : ""}</span><b>${d.hz ? nf(d.hz, 0) + " Hz" : ""}</b></div>
+      <div class="kv"><span>Pixels réels</span><b>${esc(d.pixels || "—")}</b></div>
+      <div class="kv"><span>Affichage comme</span><b>${esc(d.looks_like || "—")}</b></div>`).join("")
+    : `<p class="empty">${T("Aucun écran détecté.", "No display detected.")}</p>`;
+  // réglages d'énergie
+  const pw = inv.power;
+  if (pw) {
+    const sl = m => m ? `${m} min` : T("jamais", "never");
+    const col = (x, lbl) => x ? `<div class="kv"><span>${lbl}</span><b>${T("veille", "sleep")} ${sl(x.system_sleep)} · ${T("écran", "display")} ${sl(x.display_sleep)}${x.lowpower ? T(" · économie d'énergie", " · low power") : ""}</b></div>` : "";
+    $("#hw-pow").innerHTML = col(pw.battery, T("Sur batterie", "On battery")) + col(pw.ac, T("Sur secteur", "On power adapter"))
+      + `<p class="hint">${pw.battery && pw.battery.lowpower
+        ? T("Le mode économie d'énergie est actif sur batterie : bonne autonomie, un peu moins de puissance.", "Low Power Mode is on when on battery: better battery life, a little less speed.")
+        : T("Sur batterie, le mode économie d'énergie gagnerait de l'autonomie.", "On battery, Low Power Mode would add battery life.")}</p>`;
+  }
 }
 
 // ---------------------------------------------------------------- navigation
@@ -472,7 +588,7 @@ function render() {
   const bf = $("#batt-fill"); bf.style.width = (bp || 0) + "%"; bf.classList.toggle("charging", !!p.charging);
   bf.style.backgroundColor = bp == null ? C.ink3 : bp <= 10 ? C.red : bp <= 20 ? C.amber : C.teal;
   $("#batt-state").textContent = p.charging ? "En charge." : p.plugged ? "Branché, charge en pause (macOS gère la charge optimisée)." : "Sur batterie.";
-  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s);
+  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s);
   // alertes
   const al = $("#alerts"), sig = JSON.stringify(s.alerts.map(a => a.msg));
   if (al.dataset.sig !== sig) { al.dataset.sig = sig;
@@ -594,6 +710,11 @@ function renderApps(r) {
       <div class="mbar"><i style="width:${100 * a.rss / max}%"></i></div>
       <div class="num"><b>${fmtBytes(a.rss)}</b></div><div class="num cpu">${nf(a.cpu)} % CPU</div>${btn}</div>`;
   }).join("") : `<p class="empty">Aucune appli ouverte.</p>`;
+  idleApps = r.apps.filter(a => a.quittable && !a.active && a.cpu < 1 && a.rss >= 250 * 1024 ** 2);
+  const ib = $("#apps-idle");
+  ib.hidden = !idleApps.length;
+  ib.textContent = T(`Fermer les applis endormies (${idleApps.length}, ${fmtBytes(idleApps.reduce((t, a) => t + a.rss, 0))})…`,
+    `Quit idle apps (${idleApps.length}, ${fmtBytes(idleApps.reduce((t, a) => t + a.rss, 0))})…`);
   $("#procs").innerHTML = r.procs.map(p => `<div class="proc"><span title="${esc(p.name)}">${esc(p.name)}</span><b>${fmtBytes(p.rss)}</b></div>`).join("");
   $$("[data-quit]").forEach(b => b.addEventListener("click", () => quitApp(r.apps.find(a => a.pid === +b.dataset.quit), false)));
   $$("[data-force]").forEach(b => b.addEventListener("click", () => quitApp(r.apps.find(a => a.pid === +b.dataset.force), true)));
@@ -616,6 +737,27 @@ async function quitApp(a, force) {
   loadApps();
 }
 $("#apps-refresh").addEventListener("click", () => { loadApps(); loadVm(); });
+let idleApps = [];
+$("#apps-idle").addEventListener("click", async () => {
+  const list = idleApps.slice();
+  if (!list.length) return;
+  const total = list.reduce((t, a) => t + a.rss, 0);
+  const ok = await modal(T(`Fermer ${list.length} appli${list.length > 1 ? "s" : ""} endormie${list.length > 1 ? "s" : ""} ?`, `Quit ${list.length} idle app${list.length > 1 ? "s" : ""}?`),
+    `<p>${T("Ces applis sont ouvertes en arrière-plan, ne travaillent pas (moins de 1 % de processeur) et tiennent chacune plus de 250 Mo :",
+            "These apps are open in the background, doing nothing (under 1% CPU), and each holds more than 250 MB:")}</p>
+     <ul>${list.map(a => `<li>${esc(a.name)} · ${fmtBytes(a.rss)}</li>`).join("")}</ul>
+     <p>${T(`Environ ${fmtBytes(total)} à récupérer. Chaque appli se ferme normalement et peut te demander d'enregistrer.`,
+            `About ${fmtBytes(total)} to recover. Each app quits normally and may ask you to save.`)}</p>`,
+    [{ label: "Annuler", value: false }, { label: T("Fermer ces applis", "Quit these apps"), value: true, cls: "primary" }]);
+  if (!ok) return;
+  const before = last ? last.mem.used : null;
+  let done = 0;
+  for (const a of list) { const r = await post("/api/quit-app", { pid: a.pid, force: false }); if (r.ok) { done++; pendingQuit.set(a.pid, Date.now()); } }
+  toast(T(`${done} appli${done > 1 ? "s" : ""} en cours de fermeture.`, `Quitting ${done} app${done > 1 ? "s" : ""}.`), "ok");
+  setTimeout(() => { if (last && before != null) { const freed = before - last.mem.used;
+    if (freed > 50 * 1024 ** 2) toast(`Mémoire libérée : <span class="freed">${fmtBytes(freed)}</span>`, "ok"); } }, 5000);
+  loadApps();
+});
 
 // ---------------------------------------------------------------- purge (cache disque)
 async function loadVm() {
@@ -647,6 +789,7 @@ const ICONS = {
   layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5", doc: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7",
   box: "M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9", code: "m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16",
   file: "M6 3h9l4 4v14H6zM14 3v5h5", folder: "M3 6h6l2 2h10v11H3z",
+  clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2", image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15 9h.01",
 };
 const sel = new Map();   // id -> item
 let scanData = null;
@@ -690,6 +833,15 @@ function renderCats() {
           </label>`).join("") : `<p class="empty">Rien à signaler ici.</p>`}
       </div>
     </div>`).join("");
+  const fm = (scanData.map || []).filter(x => x.size >= 1024 ** 2);
+  const dataVol = last && last.inv && last.inv.volumes && last.inv.volumes.volumes.find(x => x.role === "Data");
+  const rest = dataVol ? dataVol.used - fm.reduce((t, x) => t + x.size, 0) : 0;
+  if (rest > 1e9) fm.push({ label: T("Le reste (dossiers protégés, système, autres comptes)", "The rest (protected folders, system, other accounts)"),
+    path: T("non détaillé sans autorisation", "not itemised without permission"), size: rest });
+  $("#fmap-panel").hidden = !fm.length;
+  const fmax = Math.max(1, ...fm.map(x => x.size));
+  $("#fmap").innerHTML = fm.map(x => `<div class="fmap-row"><span>${esc(x.label)}<small>${esc(x.path)}</small></span>
+    <div class="bar"><i style="width:${100 * x.size / fmax}%"></i></div><b>${fmtBytes(x.size)}</b></div>`).join("");
   $$(".cat-head", box).forEach(h => h.addEventListener("click", () => {
     const c = h.parentElement; c.classList.toggle("open"); h.setAttribute("aria-expanded", c.classList.contains("open")); }));
   $$("[data-sel]", box).forEach(cb => cb.addEventListener("change", () => {

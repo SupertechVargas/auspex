@@ -64,8 +64,22 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head"><h2>De quoi est faite ta mémoire</h2><span class="hint" style="margin:0">mis à jour toutes les 20 s</span></div>
+        <div class="bar stack" id="mem-comp"></div>
+        <div class="legend" id="mem-legend"></div>
+        <p class="hint" id="mem-explain"></p>
+      </div>
+
+      <div class="panel" id="grow-panel">
+        <div class="panel-head"><h2>Applis qui grossissent</h2><span class="hint" style="margin:0">surveillance sur 30 min</span></div>
+        <p class="hint">Une appli dont la mémoire monte sans jamais redescendre a souvent une fuite. La quitter puis la rouvrir rend toute cette mémoire.</p>
+        <div id="mem-grow"><p class="empty">Rien d'anormal pour l'instant (il faut une dizaine de minutes de recul).</p></div>
+      </div>
+
+      <div class="panel">
         <div class="panel-head">
           <h2>Applis ouvertes</h2>
+          <button class="ghost small" id="apps-idle" hidden>Fermer les applis endormies…</button>
           <button class="ghost small" id="apps-refresh">Actualiser</button>
         </div>
         <p class="hint">Le seul moyen réel de libérer de la RAM : fermer ce qui en prend. « Quitter » laisse l'appli te demander d'enregistrer, comme depuis le Dock.</p>
@@ -102,6 +116,19 @@
           </div>
           <div class="scan-prog" id="scan-prog" hidden><div class="bar"><i id="scan-bar"></i></div><span id="scan-step"></span></div>
         </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Comment ton SSD est découpé</h2><span class="hint" style="margin:0" id="vol-total"></span></div>
+        <div class="bar stack tall" id="vol-bar"></div>
+        <div class="legend" id="vol-legend"></div>
+        <p class="hint" id="vol-note"></p>
+      </div>
+
+      <div class="panel" id="fmap-panel" hidden>
+        <div class="panel-head"><h2>Où va la place dans tes dossiers</h2><span class="hint" style="margin:0">d'après la dernière analyse</span></div>
+        <div id="fmap"></div>
+        <p class="hint">Les dossiers protégés par macOS (Mail, Messages, Photos, données des applis en bac à sable) ne sont pas comptés : les lire ferait apparaître des demandes d'autorisation.</p>
       </div>
 
       <div id="cats"></div>
@@ -210,6 +237,9 @@
               <div class="kv"><span>Tension</span><b id="bh-v">—</b></div>
               <div class="kv"><span>Courant</span><b id="bh-a">—</b></div>
               <div class="kv"><span>Temps restant</span><b id="bh-t">—</b></div>
+              <div class="kv"><span>Énergie stockée quand elle est pleine</span><b id="bh-wh">—</b></div>
+              <div class="kv"><span>Charge restante</span><b id="bh-rem">—</b></div>
+              <div class="kv"><span>État selon macOS</span><b id="bh-cond">—</b></div>
             </div></div>
           <p class="hint" id="bh-note"></p>
         </div>
@@ -223,6 +253,25 @@
         <div class="ports" id="ports"></div>
         <h3 class="sub">Appareils USB branchés</h3>
         <div id="usb"><p class="empty">—</p></div>
+      </div>
+      <div class="hw-grid">
+        <div class="panel">
+          <h2>Wi-Fi</h2>
+          <div id="hw-wifi"><p class="empty">Lecture en cours…</p></div>
+        </div>
+        <div class="panel">
+          <h2>Bluetooth</h2>
+          <div id="hw-bt"><p class="empty">Lecture en cours…</p></div>
+        </div>
+        <div class="panel">
+          <h2>Écrans</h2>
+          <div id="hw-disp"><p class="empty">Lecture en cours…</p></div>
+        </div>
+        <div class="panel">
+          <h2>Réglages d'énergie de macOS</h2>
+          <div id="hw-pow"><p class="empty">Lecture en cours…</p></div>
+          <button class="ghost small" data-settings="battery" style="margin-top:10px">Ouvrir les réglages Batterie</button>
+        </div>
       </div>
     </section>
 
