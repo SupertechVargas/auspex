@@ -1,0 +1,19 @@
+{
+  "interval_ms": 1000,
+  "port": 8765,
+  "internet_host": "1.1.1.1",
+  "internet_port": 443,
+  "speedtest_url": "https://speed.cloudflare.com/__down?bytes=25000000",
+  "log_days": 14,
+  "thresholds": {
+    "cpu_temp": [90, 100],
+    "gpu_temp": [90, 100],
+    "ssd_temp": [60, 70],
+    "disk_used_pct": [85, 92],
+    "disk_free_gb_min": 30,
+    "swap_gb": [2, 6],
+    "net_loss_pct": [5, 30],
+    "inet_ms": [150, 400],
+    "ssd_wear_pct": [70, 90]
+  }
+}

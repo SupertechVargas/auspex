@@ -1,0 +1,17 @@
+# Binaires téléchargés (scripts/get-macmon.sh) et données locales : jamais dans le dépôt
+src/bin/
+src/logs/
+logs/
+build/
+*.app
+*.csv
+.DS_Store
+__pycache__/
+*.db
+*.db-shm
+*.db-wal
+*.pdf
+checkup.json
+settings.json
+captures/
+dist/

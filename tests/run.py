@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Vérifications automatiques d'Auspex (bibliothèque standard uniquement).
+
+    python3 tests/run.py
+
+Elles tournent aussi sur GitHub à chaque pull request (.github/workflows/tests.yml).
+Le serveur est lancé en mode démo (données simulées) sur un port libre : rien n'est modifié sur le Mac.
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
+WEB = SRC / "web"
+JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
+sys.path.insert(0, str(SRC))
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Settings(unittest.TestCase):
+    """Les réglages ne laissent passer que des valeurs prévues."""
+
+    def setUp(self):
+        import settings
+        self.s = settings
+
+    def test_rejects_unknown_and_out_of_range(self):
+        c = self.s.clean({"interval_ms": 3, "internet_host": "evil.example", "history_days": True,
+                          "thresholds": {"cpu_temp": [10, 500], "nope": [1, 2]}, "extra": 1})
+        self.assertNotIn("interval_ms", c)
+        self.assertNotIn("internet_host", c)
+        self.assertNotIn("history_days", c)
+        self.assertNotIn("extra", c)
+        self.assertNotIn("nope", c.get("thresholds", {}))
+        self.assertNotIn("cpu_temp", c.get("thresholds", {}))
+
+    def test_accepts_valid(self):
+        c = self.s.clean({"interval_ms": 1000, "history_days": 30, "thresholds": {"cpu_temp": [80, 95]}})
+        self.assertEqual(c["interval_ms"], 1000)
+        self.assertEqual(c["thresholds"]["cpu_temp"], [80, 95])
+
+
+class Server(unittest.TestCase):
+    """Sécurité du serveur local : jeton, hôte, origine, chemins, fichiers servis."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.port = free_port()
+        cls.token = secrets.token_urlsafe(32)
+        cls.tmp = tempfile.mkdtemp(prefix="auspex-test-")
+        env = {**os.environ, "AUSPEX_TOKEN": cls.token}
+        cls.proc = subprocess.Popen([sys.executable, "-I", "-B", str(SRC / "server.py"), "--demo", "--no-browser",
+                                     "--port", str(cls.port), "--log", cls.tmp],
+                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(60):
+            try:
+                if cls.get("/api/ping")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.25)
+        else:
+            raise RuntimeError("le serveur de test n'a pas démarré")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(10)
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    @classmethod
+    def req(cls, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=10)
+        h = {"Host": f"127.0.0.1:{cls.port}", **(headers or {})}
+        c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        for k, v in h.items():
+            c.putheader(k, v)
+        data = json.dumps(body).encode() if body is not None else b""
+        if body is not None:
+            c.putheader("Content-Type", "application/json")
+            c.putheader("Content-Length", str(len(data)))
+        c.endheaders(data or None)
+        r = c.getresponse()
+        out = (r.status, r.read(), dict(r.getheaders()))
+        c.close()
+        return out
+
+    @classmethod
+    def get(cls, path, **kw):
+        return cls.req("GET", path, **kw)
+
+    def auth(self):
+        return {"X-Auspex-Token": self.token}
+
+    def test_api_needs_token(self):
+        for p in ("/api/now", "/api/apps", "/api/settings", "/api/boost", "/api/checkup", "/stream"):
+            self.assertEqual(self.get(p)[0], 403, p)
+        self.assertEqual(self.get("/api/now", headers=self.auth())[0], 200)
+
+    def test_widget_endpoint_is_minimal(self):
+        st, body, _ = self.get("/api/widget")
+        self.assertEqual(st, 200)
+        d = json.loads(body)
+        self.assertLessEqual(set(d), {"cpu_temp", "gpu_temp", "cpu", "mem_pressure", "mem_level", "mem_used", "mem_total",
+                                      "disk_free", "disk_total", "power", "battery", "alerts", "ts"})
+        self.assertTrue(all(v is None or isinstance(v, (int, float)) for v in d.values()))
+        self.assertEqual(self.req("POST", "/api/widget", body={})[0], 403)
+
+    def test_token_in_url_only_for_stream(self):
+        self.assertEqual(self.get(f"/api/now?t={self.token}")[0], 403)
+
+    def test_post_needs_token_and_origin(self):
+        for p in ("/api/trash", "/api/boost", "/api/lowpower", "/api/settings", "/api/shutdown"):
+            self.assertEqual(self.req("POST", p, body={})[0], 403, p)
+        st, _, _ = self.req("POST", "/api/lowpower", body={"scope": "all", "on": True},
+                            headers={**self.auth(), "Origin": "https://evil.example"})
+        self.assertEqual(st, 403)
+
+    def test_host_header_checked(self):
+        st, _, _ = self.req("GET", "/api/now", headers={**self.auth(), "Host": "evil.example"})
+        self.assertEqual(st, 403)
+
+    def test_no_path_traversal(self):
+        for p in ("/../server.py", "/web/../server.py", "/%2e%2e/server.py", "/widgets/../../server.py",
+                  "/settings.json", "/widgets/x.py", "/widgets/.hidden.js"):
+            self.assertEqual(self.get(p)[0], 403, p)
+
+    def test_security_headers(self):
+        st, _, h = self.get("/")
+        self.assertEqual(st, 200)
+        csp = h.get("Content-Security-Policy", "")
+        self.assertIn("default-src 'none'", csp)
+        self.assertIn("script-src 'self'", csp)
+        self.assertEqual(h.get("X-Frame-Options"), "DENY")
+
+    def test_widgets_index(self):
+        st, body, _ = self.get("/widgets/index.json")
+        self.assertEqual(st, 200)
+        idx = json.loads(body)
+        self.assertTrue(idx["js"])
+        for name in idx["js"] + idx["css"]:
+            self.assertRegex(name, r"^[a-z0-9][a-z0-9-]*\.(js|css)$")
+            self.assertEqual(self.get("/widgets/" + name)[0], 200, name)
+
+    def test_bad_bodies(self):
+        for raw in (b"[]", b'"x"', b"nonjson"):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            c.request("POST", "/api/boost", body=raw, headers={**self.auth(), "Host": f"127.0.0.1:{self.port}",
+                                                                  "Content-Type": "application/json"})
+            self.assertEqual(c.getresponse().status, 400)
+            c.close()
+
+
+class Web(unittest.TestCase):
+    """Interface : syntaxe JavaScript, widgets bien déclarés, traduction."""
+
+    def js_files(self):
+        return sorted(WEB.glob("*.js")) + sorted((WEB / "widgets").glob("*.js"))
+
+    @unittest.skipUnless(os.path.exists(JSC), "JavaScriptCore absent (macOS uniquement)")
+    def test_js_syntax(self):
+        for f in self.js_files():
+            r = subprocess.run([JSC, "-e", f"checkSyntax({json.dumps(str(f))})"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, f"{f.name} : {r.stdout}{r.stderr}")
+
+    def test_widgets_declared(self):
+        ids = []
+        for f in sorted((WEB / "widgets").glob("*.js")):
+            src = f.read_text(encoding="utf-8")
+            self.assertIn("Auspex.widget(", src, f.name)
+            self.assertIn("create(el, api)", src, f.name)
+            self.assertNotRegex(src, r"\bfetch\(\s*['\"]https?:", f"{f.name} : pas d'appel vers Internet")
+            self.assertNotRegex(src, r"post\(\s*['\"]/api/(trash|empty-trash|uninstall|quit-app|purge|boost|tool)",
+                                f"{f.name} : un widget ne modifie pas le Mac")
+            ids += re.findall(r'id: "([a-z][a-z0-9-]+)"', src)
+            ids += re.findall(r'\["([a-z][a-z0-9-]+)", (?:"|\{)', src)
+        self.assertEqual(len(ids), len(set(ids)), "identifiants de widgets en double")
+
+    def test_i18n_dictionary(self):
+        src = (WEB / "i18n.js").read_text(encoding="utf-8")
+        self.assertNotRegex(src, r'":\s*""', "traduction vide")
+
+
+class Privacy(unittest.TestCase):
+    """Aucune donnée personnelle dans le dépôt."""
+
+    PATTERNS = [r"/Users/[A-Za-z]", r"[A-Za-z0-9._%+-]+@(?!example\.invalid|users\.noreply\.github\.com)[A-Za-z0-9.-]+\.(com|fr|net|org)\b",
+                r"\b(?:[0-9A-F]{2}:){5}[0-9A-F]{2}\b", r"Mac\d{2},\d"]
+
+    def tracked(self):
+        try:
+            out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+        except (OSError, subprocess.CalledProcessError):
+            out = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*") if p.is_file() and ".git" not in p.parts]
+        return [ROOT / f for f in out if not f.endswith((".png", ".icns")) and not f.startswith("tests/")]
+
+    def test_no_personal_data(self):
+        for f in self.tracked():
+            try:
+                text = f.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            for pat in self.PATTERNS:
+                m = re.search(pat, text)
+                self.assertIsNone(m, f"{f.relative_to(ROOT)} : « {m.group(0) if m else ''} »")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

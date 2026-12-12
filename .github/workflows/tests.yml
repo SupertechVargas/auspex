@@ -1,0 +1,21 @@
+# Vérifications à chaque push et pull request : rien n'est publié, aucun secret n'est utilisé.
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tests (serveur, sécurité, interface, données personnelles)
+        run: python3 tests/run.py
+      - name: Compilation de l'app
+        run: swiftc -target arm64-apple-macos13.0 -typecheck app/main.swift
+      - name: Outil de signature
+        run: swiftc -typecheck scripts/sign-release.swift

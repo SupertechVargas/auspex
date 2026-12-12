@@ -1,0 +1,1343 @@
+/* Auspex — interface. Aucune bibliothèque externe. */
+"use strict";
+
+// Jeton d'accès : jamais servi par le réseau. L'app le donne directement à la page ; en mode
+// navigateur, il arrive dans l'adresse (#t=…), est rangé pour cet onglet puis effacé de l'adresse.
+const TOKEN = (() => {
+  if (typeof window.__AUSPEX_TOKEN__ === "string") return window.__AUSPEX_TOKEN__;
+  const m = location.hash.match(/^#t=([A-Za-z0-9_-]{32,128})$/);
+  if (m) { sessionStorage.setItem("auspex-t", m[1]); history.replaceState(null, "", location.pathname); }
+  return sessionStorage.getItem("auspex-t") || "";
+})();
+// Toutes les lectures /api portent le jeton.
+const _fetch = window.fetch.bind(window);
+window.fetch = (url, opt = {}) => {
+  if (typeof url === "string" && url.startsWith("/api/")) opt = { ...opt, headers: { ...(opt.headers || {}), "X-Auspex-Token": TOKEN } };
+  return _fetch(url, opt);
+};
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const NS = "http://www.w3.org/2000/svg";
+// Dans l'app native (fenêtre WebKit), on laisse la place aux boutons rouge/orange/vert.
+const IN_APP = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.auspex);
+document.documentElement.classList.add(IN_APP ? "in-app" : "in-browser");
+
+// Apparence : gardée dans ce navigateur (ou dans l'app), appliquée avant le premier dessin.
+const LOOK_DEFAULT = { theme: "auto", accent: "cobalt", accentHex: "#2F55D4", density: "comfort", zoom: "1", anim: true, contrast: false, glass: false, lang: "auto" };
+const ACCENTS = { cobalt: ["#2F55D4", "#6E8CFF"], lagon: ["#0B7F86", "#38C6CF"], violet: ["#6D45C8", "#A98BFF"],
+                  cuivre: ["#B5561B", "#FF9B5C"], graphite: ["#46525F", "#B4C0CC"] };
+// Toute apparence lue (stockage, fichier de thème importé) passe par ce filtre : seules les valeurs connues restent.
+const LOOK_CHOICES = { theme: ["auto", "light", "dark"], accent: [...Object.keys(ACCENTS), "custom"], density: ["comfort", "compact"],
+                       zoom: ["0.9", "1", "1.1", "1.2"], lang: ["auto", "fr", "en"] };
+function cleanLook(o) {
+  const out = { ...LOOK_DEFAULT };
+  if (!o || typeof o !== "object") return out;
+  for (const [k, list] of Object.entries(LOOK_CHOICES)) if (list.includes(String(o[k]))) out[k] = String(o[k]);
+  for (const k of ["anim", "contrast", "glass"]) if (typeof o[k] === "boolean") out[k] = o[k];
+  if (typeof o.accentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(o.accentHex)) out.accentHex = o.accentHex.toUpperCase();
+  return out;
+}
+let LOOK = { ...LOOK_DEFAULT };
+try { LOOK = cleanLook(JSON.parse(localStorage.getItem("auspex-look") || localStorage.getItem("sysmon-look") || "{}")); } catch (e) { /* réglages illisibles : défaut */ }
+// Couleur personnalisée : version plus claire pour le mode sombre
+function mixHex(a, b, f) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  return "#" + p(a).map((v, i) => Math.round(v + (p(b)[i] - v) * f).toString(16).padStart(2, "0")).join("");
+}
+let REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches || !LOOK.anim;
+function applyLook() {
+  const r = document.documentElement;
+  if (LOOK.theme === "auto") r.removeAttribute("data-theme"); else r.dataset.theme = LOOK.theme;
+  const dark = LOOK.theme === "dark" || (LOOK.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const ac = LOOK.accent === "custom" ? [LOOK.accentHex, mixHex(LOOK.accentHex, "#FFFFFF", .35)] : ACCENTS[LOOK.accent] || ACCENTS.cobalt;
+  if (LOOK.accent === "cobalt") { r.style.removeProperty("--cobalt"); r.style.removeProperty("--cobalt-soft"); }
+  else { const c = ac[dark ? 1 : 0]; r.style.setProperty("--cobalt", c); r.style.setProperty("--cobalt-soft", c + (dark ? "2E" : "24")); }
+  r.classList.toggle("compact", LOOK.density === "compact");
+  r.classList.toggle("noanim", !LOOK.anim);
+  r.classList.toggle("contrast", !!LOOK.contrast);
+  r.classList.toggle("glass", !!LOOK.glass && IN_APP);
+  if (!IN_APP) r.style.zoom = LOOK.zoom === "1" ? "" : LOOK.zoom;
+  REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches || !LOOK.anim;
+}
+applyLook();
+// Langue : réglage « auto » = langue de macOS. L'anglais est appliqué par i18n.js sur ce qui s'affiche.
+const LANG = LOOK.lang !== "auto" ? LOOK.lang : (navigator.language || "fr").toLowerCase().startsWith("fr") ? "fr" : "en";
+window.AuspexI18n && AuspexI18n.setLang(LANG);
+// Réglages tenus par l'app (Touch ID, notifications, ouverture de session, thème de la fenêtre, zoom)
+function appPrefs(...msg) {
+  const h = IN_APP && window.webkit.messageHandlers.auspexPrefs;
+  return h ? h.postMessage(msg) : Promise.resolve(null);
+}
+const HIST = 300;               // 5 min à 1 mesure/s
+const GiB = 1024 ** 3;
+
+// ---------------------------------------------------------------- formats
+const nf = (v, d = 0) => v == null || isNaN(v) ? "—" :
+  Number(v).toLocaleString(LANG === "en" ? "en-US" : "fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
+// Unités d'octets : Go/Mo/Ko en français, GB/MB/KB en anglais
+const U = LANG === "en" ? { G: "GB", M: "MB", K: "KB", o: "B" } : { G: "Go", M: "Mo", K: "Ko", o: "o" };
+function fmtBytes(b, dec = 1) {
+  if (b == null) return "—";
+  if (b >= 1e9) return nf(b / 1e9, dec) + " " + U.G;
+  if (b >= 1e6) return nf(b / 1e6, b >= 1e8 ? 0 : 1) + " " + U.M;
+  if (b >= 1e3) return nf(b / 1e3, 0) + " " + U.K;
+  return nf(b, 0) + " " + U.o;
+}
+const fmtRate = b => b == null ? "—" : fmtBytes(b) + "/s";
+function fmtUptime(s) {
+  if (!s) return "";
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return "Allumé depuis " + (d ? `${d} j ` : "") + `${h} h ${String(m).padStart(2, "0")}`;
+}
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+let C = {};
+function readColors() {
+  C = { cobalt: css("--cobalt"), gpu: css("--gpu"), teal: css("--teal"), amber: css("--amber"), red: css("--red"),
+        ink3: css("--ink-3"), line: css("--line"), ink2: css("--ink-2") };
+}
+readColors();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { applyLook(); readColors(); dirty = true; });
+const tempColor = t => t == null ? C.ink3 : t < 70 ? C.teal : t < 90 ? C.amber : C.red;
+
+// ---------------------------------------------------------------- réseau HTTP
+// Actions qui modifient le Mac : dans l'app, Touch ID d'abord (si le verrou est activé).
+const SENSITIVE = {
+  "/api/trash": "mettre des fichiers à la Corbeille", "/api/empty-trash": "vider la Corbeille",
+  "/api/quit-app": "fermer une appli", "/api/uninstall": "désinstaller une appli",
+  "/api/tool": "lancer un outil de maintenance", "/api/purge": "vider le cache disque",
+  "/api/dupes/trash": "mettre des fichiers à la Corbeille",
+  "/api/boost": "fermer des applis et libérer de la mémoire", "/api/lowpower": "changer le mode Économie d'énergie",
+  "/api/settings": "modifier les réglages d'Auspex",
+};
+async function post(path, body = {}) {
+  const auth = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.auspexAuth;
+  if (auth && SENSITIVE[path]) {
+    let ok = false;
+    try { ok = await auth.postMessage(SENSITIVE[path]); } catch (e) { ok = false; }
+    if (!ok) { toast("Action annulée : identité non confirmée.", "err"); throw new Error("auth"); }
+  }
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Auspex-Token": TOKEN },
+                                body: JSON.stringify(body) });
+  if (r.status === 403) { toast("Accès refusé : ouvre Auspex depuis son icône (ou relance start.command).", "err"); throw new Error("403"); }
+  return r.json();
+}
+function toast(msg, kind = "ok", ms = 5000) {
+  const t = document.createElement("div");
+  t.className = "toast " + kind; t.innerHTML = msg;
+  $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+// ---------------------------------------------------------------- nombres animés
+const tweens = new Map();
+function setK(key, value, dec = 0, fmt) {
+  for (const el of $$(`[data-k="${key}"]`)) {
+    if (value == null || isNaN(value)) { el.textContent = "—"; tweens.delete(el); continue; }
+    const cur = tweens.get(el);
+    const from = cur ? cur.val() : parseFloat(el.dataset.v);
+    el.dataset.v = value;
+    // Pas d'animation si l'élément est caché, la fenêtre aussi, ou si la valeur ne bouge pas :
+    // c'est ce qui coûtait le plus de CPU (des dizaines de chiffres animés en permanence).
+    if (REDUCED || document.hidden || !el.offsetParent || !isFinite(from) || Math.abs(from - value) < 1e-9) {
+      tweens.delete(el); el.textContent = fmt ? fmt(value) : nf(value, dec); continue;
+    }
+    tweens.set(el, { from, to: value, t0: performance.now(), dec, fmt,
+      val() { const p = Math.min(1, (performance.now() - this.t0) / 350); return this.from + (this.to - this.from) * (1 - Math.pow(1 - p, 3)); } });
+    kick();
+  }
+}
+function setText(key, text) { for (const el of $$(`[data-k="${key}"]`)) { tweens.delete(el); el.textContent = text; } }
+
+// ---------------------------------------------------------------- historiques
+const H = {};
+function push(key, v) { (H[key] ||= []).push(v ?? null); if (H[key].length > HIST) H[key].shift(); }
+
+// ---------------------------------------------------------------- graphiques canvas (défilement continu)
+class Chart {
+  constructor(canvas, series, opts = {}) {
+    this.c = canvas; this.series = series; this.o = opts; this.ctx = canvas.getContext("2d");
+    // hauteur fixée si l'attribut existe (sinon elle grandirait à chaque dessin) ; un widget, lui, la règle en CSS
+    if (canvas.hasAttribute("height")) canvas.style.height = canvas.getAttribute("height") + "px";
+  }
+  draw(frac) {
+    const c = this.c, dpr = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    if (!w) return;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const x = this.ctx; x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
+    const n = this.o.points || HIST, padB = this.o.axis === false ? 2 : 14, padT = 4;
+    let lo = this.o.min ?? Infinity, hi = this.o.max ?? -Infinity;
+    for (const s of this.series) for (const v of (H[s.key] || []).slice(-n)) if (v != null) {
+      if (this.o.min == null) lo = Math.min(lo, v); if (this.o.max == null || this.o.grow) hi = Math.max(hi, v);
+    }
+    if (!isFinite(lo)) lo = 0; if (!isFinite(hi)) hi = 1; if (hi - lo < (this.o.span || 1e-9)) hi = lo + (this.o.span || 1);
+    const Y = v => padT + (h - padT - padB) * (1 - (v - lo) / (hi - lo));
+    const step = w / (n - 1);
+    if (this.o.axis !== false) {
+      x.strokeStyle = C.line; x.lineWidth = 1; x.fillStyle = C.ink3; x.font = "10px -apple-system";
+      for (const g of [lo, (lo + hi) / 2, hi]) { const y = Math.round(Y(g)) + .5; x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke();
+        x.fillText((this.o.fmt || (v => nf(v)))(g), 2, Math.max(10, y - 3)); }
+    }
+    for (const s of this.series) {
+      const d = (H[s.key] || []).slice(-n); if (d.length < 2) continue;
+      const off = (n - d.length) * step - frac * step, col = C[s.color] || s.color;
+      x.beginPath(); let started = false, first = 0, last = 0;
+      d.forEach((v, i) => { if (v == null) { started = false; return; } const px = off + i * step, py = Y(v);
+        if (!started) { x.moveTo(px, py); started = true; if (!first) first = px; } else x.lineTo(px, py); last = px; });
+      x.strokeStyle = col; x.lineWidth = s.width || 1.8; x.lineJoin = "round"; x.stroke();
+      if (s.fill) { x.lineTo(last, h - padB); x.lineTo(first || off, h - padB); x.closePath();
+        const gr = x.createLinearGradient(0, padT, 0, h); gr.addColorStop(0, col + "44"); gr.addColorStop(1, col + "00"); x.fillStyle = gr; x.fill(); }
+    }
+  }
+}
+const charts = [];
+function chart(id, series, opts) { const c = new Chart(typeof id === "string" ? $(id) : id, series, opts); charts.push(c); dirty = true;
+  c.destroy = () => { const i = charts.indexOf(c); if (i >= 0) charts.splice(i, 1); }; return c; }
+const pct = v => nf(v) + " %";
+chart("#ch-mem", [{ key: "press", color: "cobalt", fill: 1 }, { key: "swapp", color: "amber" }], { min: 0, max: 100, fmt: pct });
+chart("#ch-lat", [{ key: "gw", color: "teal" }, { key: "inet", color: "cobalt", fill: 1 }], { min: 0, span: 20, fmt: v => nf(v) + " ms" });
+chart("#ch-net", [{ key: "nin", color: "cobalt", fill: 1 }, { key: "nout", color: "amber" }], { min: 0, span: 1e4, fmt: fmtRate });
+chart("#ch-pow", [{ key: "psys", color: "teal", fill: 1 }, { key: "pchip", color: "cobalt" }], { min: 0, span: 2, fmt: v => nf(v, 1) + " W" });
+chart("#ch-flow", [{ key: "pin", color: "amber", fill: 1 }, { key: "psys", color: "teal" }], { min: 0, span: 5, fmt: v => nf(v, 0) + " W" });
+
+// Cadrans, puce et tuiles de l'accueil : voir dash.js et web/widgets/.
+function svgEl(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; }
+
+// ---------------------------------------------------------------- anneaux (pression, disque)
+function ring(svg, size, stroke) {
+  const r = size / 2 - stroke, c = 2 * Math.PI * r;
+  svg.innerHTML = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--sunk)" stroke-width="${stroke}"/>
+    <circle class="rv" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" stroke-linecap="round"
+      stroke-dasharray="${c}" stroke-dashoffset="${c}" transform="rotate(-90 ${size / 2} ${size / 2})" style="transition: stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1), stroke .4s"/>
+    <text x="50%" y="48%" text-anchor="middle" style="font: 300 ${size / 5.2}px var(--font-d); fill: var(--ink)" class="rt">—</text>
+    <text x="50%" y="62%" text-anchor="middle" style="font: 500 12px var(--font); fill: var(--ink-2)" class="rs"></text>`;
+  const arc = $(".rv", svg);
+  const anim = arc.getAttribute("style");
+  return (f, color, text, sub) => { arc.style.transition = document.hidden ? "none" : anim.replace("transition: ", "");
+    arc.style.strokeDashoffset = c * (1 - Math.max(0, Math.min(1, f))); arc.style.stroke = color;
+    $(".rt", svg).textContent = text; $(".rs", svg).textContent = sub; };
+}
+const pressureRing = ring($("#pressure-ring"), 200, 16);
+const diskRing = ring($("#disk-ring"), 220, 18);
+
+// ---------------------------------------------------------------- chaîne réseau animée
+const net = { gwOk: null, inetOk: null, inBps: 0, outBps: 0, pk: [] };
+(function buildNet() {
+  const svg = $("#netchain");
+  const nodes = [[90, "Ce Mac", "M"], [380, "Box", "B"], [670, "Internet", "I"]];
+  net.l1 = svgEl("line", { class: "link", x1: 130, y1: 62, x2: 340, y2: 62 }, svg);
+  net.l2 = svgEl("line", { class: "link", x1: 420, y1: 62, x2: 630, y2: 62 }, svg);
+  net.ms1 = svgEl("text", { class: "ms", x: 235, y: 44 }, svg); net.ms2 = svgEl("text", { class: "ms", x: 525, y: 44 }, svg);
+  net.n = nodes.map(([x, label, k]) => {
+    const c = svgEl("circle", { class: "node", cx: x, cy: 62, r: 38 }, svg);
+    const ico = { M: "M-14 -9h28v18h-28zM-19 13h38", B: "M-15 2h30v10h-30zM-9 -12v14M9 -12v14M-4 7h.01", I: "M0 -15a15 15 0 1 0 .01 0M-15 0h30M0 -15c-6 8-6 22 0 30M0 -15c6 8 6 22 0 30" }[k];
+    svgEl("path", { class: "ico", d: ico, transform: `translate(${x} 62)` }, svg);
+    svgEl("text", { x, y: 120 }, svg).textContent = label;
+    const sub = svgEl("text", { class: "s", x, y: 138 }, svg);
+    return { c, sub };
+  });
+  net.layer = svgEl("g", {}, svg);
+})();
+function netFrame(dt) {
+  // paquets : bleus vers le Mac (reçu), orange vers Internet (envoyé) ; fréquence ~ log du débit
+  const rate = b => b > 0 ? Math.min(6, Math.log10(b + 1) - 1.5) : 0;
+  if (net.gwOk && net.inetOk && !REDUCED) {
+    if (Math.random() < rate(net.inBps) * dt) net.pk.push({ x: 630, dir: -1, el: svgEl("circle", { class: "pkt", r: 4, cy: 62 }, net.layer) });
+    if (Math.random() < rate(net.outBps) * dt) net.pk.push({ x: 130, dir: 1, el: svgEl("circle", { class: "pkt up", r: 3.5, cy: 62 }, net.layer) });
+  }
+  net.pk = net.pk.filter(p => {
+    p.x += p.dir * 260 * dt;
+    if (p.x > 340 && p.x < 420) p.x += p.dir * 80;   // traverse la box d'un saut
+    if (p.x < 130 || p.x > 630) { p.el.remove(); return false; }
+    p.el.setAttribute("cx", p.x); return true;
+  });
+}
+
+// ---------------------------------------------------------------- alimentation et ports
+const flow = { pin: 0, sys: 0, bat: 0, plugged: false, dots: [] };
+const healthRing = ring($("#health-ring"), 200, 16);
+(function buildFlow() {
+  const svg = $("#powerflow");
+  const N = { A: [90, 115], M: [330, 115], S: [570, 52], B: [570, 178] };
+  const ICO = {
+    A: "M-6 -14v8M6 -14v8M-12 -6h24v6a12 12 0 0 1-24 0zM0 12v6",
+    M: "M-15 -10h30v19h-30zM-20 13h40",
+    S: "M-11 -11h22v22h-22zM-6 -6h12v12h-12zM-11 -4h-4M-11 4h-4M11 -4h4M11 4h4M-4 -11v-4M4 -11v-4M-4 11v4M4 11v4",
+    B: "M-14 -8h26v16h-26zM12 -3h3v6h-3M-10 -4v8",
+  };
+  flow.links = {
+    AM: svgEl("path", { class: "link", d: `M${N.A[0] + 40} ${N.A[1]} H${N.M[0] - 40}` }, svg),
+    MS: svgEl("path", { class: "link", d: `M${N.M[0] + 40} ${N.M[1]} C${N.M[0] + 130} ${N.M[1]} ${N.S[0] - 130} ${N.S[1]} ${N.S[0] - 40} ${N.S[1]}` }, svg),
+    MB: svgEl("path", { class: "link", d: `M${N.M[0] + 40} ${N.M[1]} C${N.M[0] + 130} ${N.M[1]} ${N.B[0] - 130} ${N.B[1]} ${N.B[0] - 40} ${N.B[1]}` }, svg),
+  };
+  flow.layer = svgEl("g", {}, svg);
+  const lab = { A: "Chargeur", M: "Entrée du Mac", S: "Machine", B: "Batterie" };
+  flow.n = {};
+  for (const k in N) {
+    const [x, y] = N[k];
+    const c = svgEl("circle", { class: "node", cx: x, cy: y, r: 36 }, svg);
+    svgEl("path", { class: "ico", d: ICO[k], transform: `translate(${x} ${y})` }, svg);
+    const side = k === "S" || k === "B";
+    const t = svgEl("text", side ? { x: x + 52, y: y - 16, style: "text-anchor:start" } : { x, y: y + 54 }, svg); t.textContent = lab[k];
+    const w = svgEl("text", { class: "w", x: side ? x + 52 : x, y: side ? y + 4 : y + 78, style: side ? "text-anchor:start" : "" }, svg);
+    const sub = svgEl("text", { class: "s", x: side ? x + 52 : x, y: side ? y + 22 : y + 96, style: side ? "text-anchor:start" : "" }, svg);
+    flow.n[k] = { c, w, sub };
+  }
+})();
+function flowFrame(dt) {
+  if (REDUCED) return;
+  // un point = un « paquet » d'énergie ; fréquence proportionnelle aux watts
+  const spawn = (key, w, rev) => {
+    if (w > 0.3 && Math.random() < Math.min(6, 1 + w / 5) * dt) {
+      const path = flow.links[key];
+      flow.dots.push({ path, len: path.getTotalLength(), t: 0, rev, el: svgEl("circle", { class: "dot", r: 3.2 }, flow.layer) });
+    }
+  };
+  if (flow.plugged) { spawn("AM", flow.pin); spawn("MS", flow.sys); spawn("MB", flow.bat); }
+  else { spawn("MB", flow.sys, true); spawn("MS", flow.sys); }
+  flow.dots = flow.dots.filter(d => {
+    d.t += dt * 0.9;
+    if (d.t >= 1) { d.el.remove(); return false; }
+    const pt = d.path.getPointAtLength(d.len * (d.rev ? 1 - d.t : d.t));
+    d.el.setAttribute("cx", pt.x); d.el.setAttribute("cy", pt.y); return true;
+  });
+}
+const fmtW = w => w == null ? "—" : nf(w, w < 10 ? 1 : 0) + " W";
+const fmtMin = m => m == null ? "—" : m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`;
+const PORT_ICO = `<svg viewBox="0 0 38 38"><rect x="6" y="13" width="26" height="12" rx="6"/><path d="M12 19h14"/></svg>`;
+let usbKnown = null;
+function renderPower(s) {
+  const p = s.power, hw = s.hw || {}, b = hw.battery || {};
+  const plugged = !!(b.plugged ?? p.plugged);
+  const pin = plugged ? (p.dc_in || 0) : 0, sys = p.sys || 0;
+  const bat = plugged ? Math.max(0, pin - sys) : sys;
+  Object.assign(flow, { pin, sys, bat, plugged });
+  const n = flow.n, ad = b.adapter;
+  n.A.c.classList.toggle("on", plugged); n.M.c.classList.toggle("on", plugged);
+  n.A.w.textContent = plugged ? (ad && ad.watts ? `${ad.watts} W max` : "branché") : "débranché";
+  // côté prise : le chargeur perd ~10-15 % en chaleur ; estimation, pas une mesure
+  n.A.sub.textContent = plugged && ad ? `${nf(ad.volts, 0)} V · ≈ ${nf(pin / 0.87, 0)} W à la prise` : "";
+  n.M.w.textContent = plugged ? fmtW(pin) : "0 W";
+  n.M.sub.textContent = plugged && ad && ad.watts ? `${Math.round(100 * pin / ad.watts)} % du chargeur` : "";
+  n.S.w.textContent = fmtW(sys); n.S.sub.textContent = `dont puce ${fmtW(p.chip)}`;
+  n.B.w.textContent = (plugged ? (bat > 0.3 ? "+" : "") : "−") + fmtW(bat);
+  n.B.sub.textContent = b.pct != null ? `${b.pct} % · ${plugged ? (b.charging ? "en charge" : "charge en pause") : "fournit l'énergie"}` : "";
+  for (const k of ["AM", "MS", "MB"]) flow.links[k].classList.toggle("on", plugged || k !== "AM");
+  $("#flow-state").textContent = plugged ? (b.charging ? `Recharge complète dans ${fmtMin(b.min_to_full)}` : "Branché, charge en pause") : `Autonomie estimée ${fmtMin(b.min_to_empty)}`;
+  // batterie
+  if (b.health_pct != null) {
+    healthRing(b.health_pct / 100, b.health_pct >= 80 ? C.teal : b.health_pct >= 70 ? C.amber : C.red, nf(b.health_pct, 0) + " %", "santé");
+    $("#bh-cap").textContent = `${b.full_mah} mAh sur ${b.design_mah} d'origine`;
+    $("#bh-cyc").textContent = `${b.cycles} sur ${b.cycles_design || 1000} prévus`;
+    $("#bh-v").textContent = b.volts ? nf(b.volts, 2) + " V" : "—";
+    $("#bh-a").textContent = b.amps != null ? `${nf(b.amps, 2)} A (${b.watts > 0 ? "+" : ""}${nf(b.watts, 1)} W)` : "—";
+    $("#bh-t").textContent = plugged ? (b.min_to_full ? `pleine dans ${fmtMin(b.min_to_full)}` : b.full ? "pleine" : "—") : fmtMin(b.min_to_empty);
+    $("#bh-note").textContent = b.health_pct >= 80 ? "En bon état : Apple considère une batterie usée sous 80 %." : "Usure avancée : Apple recommande un remplacement sous 80 %.";
+  }
+  // chargeur
+  $("#adapter").innerHTML = !plugged ? `<p class="empty">Sur batterie : aucun chargeur branché.</p>` : !ad ? `<p class="empty">Chargeur détecté, détails indisponibles.</p>` :
+    `<div class="kv"><span>Puissance maximale</span><b>${ad.watts} W</b></div>
+     <div class="kv"><span>Tension et courant négociés</span><b>${nf(ad.volts, 0)} V · ${nf(ad.amps, 2)} A</b></div>
+     <div class="kv"><span>Le Mac en tire (mesuré, côté câble)</span><b>${fmtW(pin)}</b></div>
+     <div class="kv"><span>À la prise (estimé)</span><b>≈ ${fmtW(pin / 0.87)}</b></div>
+     <div class="kv"><span>Type</span><b>${esc(ad.name || "—")}${ad.wireless ? " (sans fil)" : ""}</b></div>
+     ${ad.profiles.length ? `<p class="hint">Profils USB-PD proposés par le chargeur (le Mac choisit celui en couleur) :</p>
+     <div class="pd">${ad.profiles.map((q, i) => `<span class="${i === ad.profile_used ? "on" : ""}">${nf(q.v, 0)} V · ${nf(q.a, 2)} A = ${nf(q.v * q.a, 0)} W</span>`).join("")}</div>` : ""}`;
+  // ports
+  const ports = hw.ports || [];
+  $("#ports").innerHTML = ports.length ? ports.map(q => `<div class="port ${q.busy ? "busy" : ""}">${PORT_ICO}
+      <b>Port ${esc(q.id)} · ${esc(q.kind)}</b><small>${esc(q.speed || "")}</small>
+      <small>${q.busy ? (q.devices.length ? q.devices.map(d => esc(d.name)).join(", ") : "appareil branché") : "libre"}</small></div>`).join("")
+    : `<p class="empty">Aucun port Thunderbolt détecté.</p>`;
+  const usb = hw.usb || [];
+  const row = (d, child) => `<div class="usb-dev ${child ? "child" : ""}"><span>${esc(d.name || "Appareil")}${d.vendor ? ` <small>· ${esc(d.vendor)}</small>` : ""}</span>
+      <small>${[d.speed, d.ma_required != null ? `demande ${d.ma_required} mA` : null, d.ma_available != null ? `dispo ${d.ma_available} mA` : null, d.disk ? "disque " + esc(d.disk) : null].filter(Boolean).map(esc).join(" · ")}</small></div>`
+      + (d.children || []).map(c => row(c, true)).join("");
+  $("#usb").innerHTML = usb.length ? usb.map(d => row(d)).join("") : `<p class="empty">Aucun appareil USB branché. Branches-en un : il apparaît ici en quelques secondes.</p>`;
+  // branchement / débranchement : petit message
+  const names = new Set(); const walk = l => l.forEach(d => { names.add(d.name); walk(d.children || []); }); walk(usb);
+  if (usbKnown) {
+    for (const nm of names) if (!usbKnown.has(nm)) toast(`Branché : <b>${esc(nm)}</b>`);
+    for (const nm of usbKnown) if (!names.has(nm)) toast(`Débranché : ${esc(nm)}`);
+  }
+  if (hw.ts) usbKnown = names;
+}
+
+// ---------------------------------------------------------------- navigation
+const TITLES = { overview: "Vue d'ensemble", memory: "Mémoire et applis", storage: "Stockage", network: "Réseau", energy: "Énergie et capteurs", power: "Alimentation et ports", history: "Historique", diag: "Diagnostic", checkup: "Bilan de santé", tools: "Outils de maintenance", settings: "Réglages" };
+let view = "overview";
+function show(v) {
+  if (!TITLES[v]) v = "overview";
+  view = v; dirty = true;
+  $$(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
+  $$(".nav").forEach(a => a.classList.toggle("on", a.dataset.view === v));
+  $("#view-title").textContent = TITLES[v];
+  $("#selbar").hidden = !(v === "storage" && sel.size);
+  if (typeof kick === "function") kick();
+  if (v === "memory") { loadApps(); loadVm(); }
+  if (v === "tools") { loadStartup(); loadUnApps(); }
+  if (v === "history") loadHistory();
+  if (v === "diag") loadDiag();
+  if (v === "checkup") loadCheckup();
+  if (v === "storage") loadDupes();
+  if (v === "settings") loadSettings();
+  if (v === "overview" && last) Auspex.update(last);
+}
+addEventListener("hashchange", () => show(location.hash.slice(1)));
+$$("[data-go]").forEach(b => b.addEventListener("click", () => { location.hash = b.dataset.go; }));
+$$("[data-settings]").forEach(b => b.addEventListener("click", () => post("/api/open-settings", { pane: b.dataset.settings })));
+
+// ---------------------------------------------------------------- modale
+function modal(title, html, buttons) {
+  return new Promise(resolve => {
+    $("#modal-title").textContent = title; $("#modal-body").innerHTML = html;
+    const box = $("#modal-btns"); box.innerHTML = "";
+    const close = v => { $("#modal").hidden = true; document.removeEventListener("keydown", onKey); resolve(v); };
+    const onKey = e => { if (e.key === "Escape") close(null); };
+    for (const b of buttons) {
+      const el = document.createElement("button"); el.className = b.cls || "ghost"; el.textContent = b.label;
+      el.addEventListener("click", () => { if (b.check && !b.check()) return; close(b.value); });
+      box.appendChild(el); if (b.disabledUntil) b.disabledUntil(el);
+    }
+    document.addEventListener("keydown", onKey);
+    $("#modal").hidden = false;
+    ($("#modal-body input") || box.lastChild).focus();
+  });
+}
+$("#modal").addEventListener("click", e => { if (e.target.id === "modal") $("#modal-btns .ghost")?.click(); });
+
+// ---------------------------------------------------------------- flux temps réel
+let last = null;
+function onSnap(s) {
+  last = s; dirty = true; if (typeof kick === "function") kick();
+  const g = s.gpu, m = s.mem, d = s.disk, n = s.net, p = s.power, gw = n.gw || {}, inet = n.inet || {};
+  push("cpu", s.cpu.usage != null ? s.cpu.usage * 100 : null);
+  push("gpu", g.usage != null ? g.usage * 100 : null);
+  push("tcpu", s.temp.cpu); push("tgpu", s.temp.gpu);
+  push("press", m.pressure_pct); push("swapp", m.swap_total ? 100 * m.swap_used / m.swap_total : null);
+  push("gw", gw.ms); push("inet", inet.ms); push("nin", n.in_bps); push("nout", n.out_bps);
+  push("psys", p.sys); push("pchip", p.chip); push("pin", p.plugged ? p.dc_in : 0);
+}
+function render() {
+  const s = last; if (!s) return;
+  const g = s.gpu, m = s.mem, d = s.disk, n = s.net, p = s.power, gw = n.gw || {}, inet = n.inet || {};
+  if (s.soc.chip) $("#model").textContent = `${s.soc.chip} · ${s.soc.mem_gb} Go`;
+  $("#uptime").textContent = fmtUptime(s.uptime);
+  if (view === "overview") Auspex.update(s);
+  // mémoire
+  setK("mem_used", m.used / GiB, 1); setK("mem_total", m.total / GiB, 0);
+  setK("pressure", m.pressure_pct); setK("swap", m.swap_used / GiB, 1); setK("swap_total", m.swap_total / GiB, 1);
+  setK("gpu_mem", g.mem_used / GiB, 2); setK("gpu_alloc", g.mem_alloc / GiB, 1);
+  const memPct = m.total ? 100 * m.used / m.total : 0;
+  $("#mem-bar").style.width = memPct + "%";
+  const swapPct = m.swap_total ? 100 * m.swap_used / m.swap_total : 0;
+  $("#swap-bar").style.width = swapPct + "%";
+  const pc = m.pressure_level === 2 ? C.red : m.pressure_level === 1 ? C.amber : C.teal;
+  pressureRing((m.pressure_pct || 0) / 100, pc, m.pressure_pct == null ? "—" : nf(m.pressure_pct) + " %",
+    ["Pression normale", "Pression élevée", "Pression critique"][m.pressure_level ?? 0] || "");
+  // disque
+  if (d.total) {
+    setK("disk_free", d.free / 1e9, 1); setK("disk_total", d.total / 1e9, 0);
+    const used = d.used / d.total, th = s.th.disk_used_pct;
+    diskRing(used, used * 100 >= th[1] ? C.red : used * 100 >= th[0] ? C.amber : C.cobalt, nf(used * 100) + " %", "occupé");
+  }
+  setText("disk_r", fmtRate(d.read_bps)); setText("disk_w", fmtRate(d.write_bps));
+  const sm = d.smart;
+  $("#smart-short").textContent = sm ? (sm.passed === false ? "Échec SMART" : `Bonne (usure ${nf(sm.wear_pct)} %)`) : "Non mesurée (smartctl absent)";
+  // réseau
+  setK("inet_ms", inet.ms, 0); setK("gw_ms", gw.ms, 1); setK("gw_loss", gw.loss_pct, 0); setK("inet_loss", inet.loss_pct, 0); setK("inet_jit", inet.jitter_ms, 1);
+  setText("net_in", fmtRate(n.in_bps)); setText("net_out", fmtRate(n.out_bps));
+  net.gwOk = gw.ms != null; net.inetOk = inet.ms != null; net.inBps = n.in_bps || 0; net.outBps = n.out_bps || 0;
+  net.n[0].c.setAttribute("class", "node ok"); net.n[0].sub.textContent = n.iface ? `interface ${n.iface}` : "";
+  net.n[1].c.setAttribute("class", "node " + (n.gateway ? (net.gwOk ? "ok" : "bad") : "bad")); net.n[1].sub.textContent = n.gateway || "aucune";
+  net.n[2].c.setAttribute("class", "node " + (net.inetOk ? "ok" : "bad")); net.n[2].sub.textContent = n.inet_target || "";
+  net.l1.setAttribute("class", "link " + (net.gwOk ? "ok" : "bad")); net.l2.setAttribute("class", "link " + (net.inetOk ? "ok" : "bad"));
+  net.ms1.textContent = net.gwOk ? nf(gw.ms, 1) + " ms" : "pas de réponse"; net.ms1.setAttribute("class", "ms" + (net.gwOk ? "" : " bad"));
+  net.ms2.textContent = net.inetOk ? nf(inet.ms) + " ms" : "pas de réponse"; net.ms2.setAttribute("class", "ms" + (net.inetOk ? "" : " bad"));
+  const diag = $("#net-diag");
+  if (!n.gateway) { diag.textContent = "Le Mac n'est connecté à aucun réseau : vérifie le Wi-Fi ou le câble."; diag.className = "diag bad"; }
+  else if (!net.inetOk && net.gwOk) { diag.textContent = "La box répond mais pas Internet : le souci vient de la box ou du fournisseur, pas du Mac."; diag.className = "diag bad"; }
+  else if (!net.inetOk) { diag.textContent = "Ni la box ni Internet ne répondent : Wi-Fi, câble ou box."; diag.className = "diag bad"; }
+  else if (!net.gwOk) { diag.textContent = "Internet répond. La box ne répond pas au ping, ce qui est courant (filtrage) et sans gravité."; diag.className = "diag"; }
+  else { diag.textContent = "Tout répond : le Mac, la box et Internet."; diag.className = "diag"; }
+  // énergie
+  setK("sys_w", p.sys, 1); setK("dc_in", p.dc_in, 1);
+  const pw = [["CPU", p.cpu, "cobalt"], ["GPU", p.gpu, "gpu"], ["RAM", p.ram, "teal"], ["Neural Engine", p.ane, "amber"], ["Puce (total)", p.chip, "cobalt"]];
+  const maxW = Math.max(5, ...pw.map(x => x[1] || 0));
+  $("#power-bars").innerHTML = pw.map(([l, v, c]) => `<div class="pb"><span>${l}</span><div class="bar"><i style="width:${100 * (v || 0) / maxW}%;background:${C[c]}"></i></div><b>${v == null ? "—" : nf(v, 2) + " W"}</b></div>`).join("");
+  $("#power-note").textContent = (p.chip != null && p.chip < 0.5) ? "Au repos, une puce M2 consomme moins d'un demi-watt : c'est normal. Lance une vidéo ou un jeu et les barres montent." : "";
+  const bp = p.battery_pct;
+  $("#batt-pct").textContent = bp == null ? "—" : bp + " %";
+  const bf = $("#batt-fill"); bf.style.width = (bp || 0) + "%"; bf.classList.toggle("charging", !!p.charging);
+  bf.style.backgroundColor = bp == null ? C.ink3 : bp <= 10 ? C.red : bp <= 20 ? C.amber : C.teal;
+  $("#batt-state").textContent = p.charging ? "En charge." : p.plugged ? "Branché, charge en pause (macOS gère la charge optimisée)." : "Sur batterie.";
+  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s);
+  // alertes
+  const al = $("#alerts"), sig = JSON.stringify(s.alerts.map(a => a.msg));
+  if (al.dataset.sig !== sig) { al.dataset.sig = sig;
+    al.innerHTML = s.alerts.length ? s.alerts.map(a => `<span class="alert ${a.level}">${esc(a.msg)}</span>`).join("") : `<span class="alert ok">Tout est normal</span>`; }
+}
+function renderFans(fans) {
+  const box = $("#fans");
+  if (!fans.length) { box.innerHTML = `<p class="empty">Aucun ventilateur détecté.</p>`; return; }
+  if (box.children.length !== fans.length || !box.querySelector(".rotor")) {
+    box.innerHTML = fans.map((f, i) => `<div class="fan"><svg viewBox="0 0 100 100"><circle class="ring" cx="50" cy="50" r="46"/><g class="rotor">
+      ${[0, 72, 144, 216, 288].map(a => `<path class="blade" transform="rotate(${a} 50 50)" d="M50 50 C 46 30, 58 14, 70 12 C 66 26, 60 40, 50 50z"/>`).join("")}
+      <circle cx="50" cy="50" r="7" fill="var(--ink-2)"/></g></svg><div><b data-fan="${i}">—</b><small data-fanm="${i}"></small></div></div>`).join("");
+  }
+  fans.forEach((f, i) => {
+    const rot = box.querySelectorAll(".rotor")[i], frac = f.max_rpm ? f.rpm / f.max_rpm : 0;
+    $(`[data-fan="${i}"]`, box).textContent = nf(f.rpm) + " tr/min";
+    $(`[data-fanm="${i}"]`, box).textContent = f.rpm ? `${nf(frac * 100)} % du maximum (${nf(f.max_rpm)} tr/min)` : "À l'arrêt : le Mac est assez frais pour s'en passer.";
+    rot.style.animationPlayState = f.rpm > 0 ? "running" : "paused";
+    rot.style.animationDuration = (1.4 - Math.min(1, frac) * 1.2).toFixed(2) + "s";
+  });
+}
+function renderSmart(sm, status) {
+  const el = $("#smart");
+  if (!sm) { el.innerHTML = `<p class="hint">${esc(status)}.</p><p class="hint">Pour lire la santé du SSD (usure, erreurs, température), place <code>smartctl</code> dans le dossier <code>bin</code> d'Auspex.</p>`; return; }
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+  el.innerHTML = kv("Modèle", esc(sm.model)) + kv("Verdict SMART", sm.passed ? "OK" : "Échec") + kv("Usure", nf(sm.wear_pct) + " %") +
+    kv("Température", nf(sm.temp) + " °C") + kv("Données écrites", nf(sm.written_tb, 1) + " To") + kv("Heures d'allumage", nf(sm.power_on_hours)) +
+    kv("Erreurs média", nf(sm.media_errors));
+}
+
+let es, lostServer = false;
+// Témoin « en direct » : distingue serveur arrêté, capteurs en relance et flux figé.
+let lastMsg = Date.now();
+function liveState() {
+  if (lostServer || !last) return;
+  const mm = last.status && last.status.macmon;
+  let cls = "live ok", txt = "en direct";
+  if (Date.now() - lastMsg > 8000) { cls = "live bad"; txt = "plus de mesures"; }
+  else if (mm && mm !== "ok") { cls = "live warn"; txt = "capteurs en relance"; }
+  $("#live").className = cls; $("#live span").textContent = txt;
+}
+setInterval(liveState, 3000);
+function connect() {
+  es = new EventSource("/stream?t=" + encodeURIComponent(TOKEN));
+  es.onopen = async () => {
+    if (lostServer) {   // le serveur a redémarré : nouveau jeton, on recharge la page
+      try { const r = await fetch("/api/ping"); if (r.ok) return location.reload(); } catch (e) { /* réessaie au prochain essai */ }
+      return;
+    }
+    lostServer = false; lastMsg = Date.now();
+    $("#live").className = "live ok"; $("#live span").textContent = "en direct"; };
+  es.onmessage = e => { lastMsg = Date.now(); onSnap(JSON.parse(e.data)); render(); liveState(); };
+  es.onerror = () => { lostServer = true; $("#live").className = "live bad"; $("#live span").textContent = "serveur arrêté"; };
+}
+fetch("/api/history").then(r => {
+  if (r.status === 403) { noAccess(); throw new Error("403"); }
+  return r.json();
+}).then(list => { list.forEach(onSnap); render(); connect(); }).catch(e => { if (e.message !== "403") connect(); });
+function noAccess() {
+  $("#live").className = "live bad"; $("#live span").textContent = "accès refusé";
+  toast("Cette page n'a pas la clé d'accès d'Auspex. Ouvre Auspex depuis son icône, ou relance start.command.", "err", 600000);
+}
+
+// boucle d'animation : graphiques qui défilent, cadrans, nombres, paquets réseau
+// La boucle ne tourne que lorsqu'il y a quelque chose à animer, et au plus 30 fois par seconde.
+// Mise à jour d'Auspex : la page se recharge d'elle-même (plus besoin de ⌘R).
+let assetsSeen = null;
+async function checkAssets() {
+  try {
+    const r = await (await fetch("/api/ping", { cache: "no-store" })).json();
+    if (assetsSeen && r.assets && r.assets !== assetsSeen) location.reload();
+    assetsSeen = r.assets || assetsSeen;
+  } catch (e) { /* serveur arrêté : géré par le flux en direct */ }
+}
+checkAssets(); setInterval(checkAssets, 15000);
+
+var prevT = performance.now(), dirty = true, rafOn = false;
+function kick() { if (!rafOn) { rafOn = true; prevT = performance.now(); requestAnimationFrame(frame); } }
+function animating() {
+  return tweens.size > 0 || Auspex.busy() ||
+    (view === "network" && (net.pk.length > 0 || (net.gwOk && net.inetOk))) ||
+    (view === "power" && (flow.dots.length > 0 || flow.pin > 0.3 || flow.sys > 0.3));
+}
+function frame(t) {
+  if (t - prevT < 38) { requestAnimationFrame(frame); return; }   // ~25 images/s suffisent
+  const dt = Math.min(0.1, (t - prevT) / 1000); prevT = t;
+  // graphiques : redessinés seulement quand une mesure arrive (1 fois/s), pour ne pas charger le GPU qu'on mesure
+  if (dirty) { dirty = false; for (const c of charts) if (c.c.offsetParent) c.draw(0); }
+  Auspex.frame();
+  for (const [el, tw] of tweens) { el.textContent = tw.fmt ? tw.fmt(tw.val()) : nf(tw.val(), tw.dec); if (performance.now() - tw.t0 > 380) tweens.delete(el), el.textContent = tw.fmt ? tw.fmt(tw.to) : nf(tw.to, tw.dec); }
+  if (view === "network") netFrame(dt);
+  if (view === "power") flowFrame(dt);
+  if (!REDUCED && !document.hidden && (dirty || animating())) requestAnimationFrame(frame); else rafOn = false;
+}
+kick();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { dirty = true; kick(); } });
+
+// ---------------------------------------------------------------- applis ouvertes
+const pendingQuit = new Map();
+let appsTimer = null;
+async function loadApps() {
+  clearTimeout(appsTimer);
+  try {
+    const r = await (await fetch("/api/apps")).json();
+    renderApps(r);
+  } catch (e) { $("#apps").innerHTML = `<p class="empty">Liste indisponible.</p>`; }
+  if (view === "memory") appsTimer = setTimeout(loadApps, 3000);
+}
+function renderApps(r) {
+  const total = last && last.mem.total || 8 * GiB, max = Math.max(...r.apps.map(a => a.rss), 1);
+  const alive = new Set(r.apps.map(a => a.pid));
+  for (const pid of pendingQuit.keys()) if (!alive.has(pid)) pendingQuit.delete(pid);
+  $("#apps").innerHTML = r.apps.length ? r.apps.map(a => {
+    const stuck = pendingQuit.has(a.pid) && Date.now() - pendingQuit.get(a.pid) > 5000;
+    const btn = !a.quittable ? `<span class="hint">protégée</span>` : stuck
+      ? `<button class="danger small" data-force="${a.pid}">Forcer</button>`
+      : `<button class="ghost small" data-quit="${a.pid}" ${pendingQuit.has(a.pid) ? "disabled" : ""}>${pendingQuit.has(a.pid) ? "Fermeture…" : "Quitter"}</button>`;
+    return `<div class="app"><div class="nm">${esc(a.name)}<small>${a.nproc} processus</small></div>
+      <div class="mbar"><i style="width:${100 * a.rss / max}%"></i></div>
+      <div class="num"><b>${fmtBytes(a.rss)}</b></div><div class="num cpu">${nf(a.cpu)} % CPU</div>${btn}</div>`;
+  }).join("") : `<p class="empty">Aucune appli ouverte.</p>`;
+  $("#procs").innerHTML = r.procs.map(p => `<div class="proc"><span title="${esc(p.name)}">${esc(p.name)}</span><b>${fmtBytes(p.rss)}</b></div>`).join("");
+  $$("[data-quit]").forEach(b => b.addEventListener("click", () => quitApp(r.apps.find(a => a.pid === +b.dataset.quit), false)));
+  $$("[data-force]").forEach(b => b.addEventListener("click", () => quitApp(r.apps.find(a => a.pid === +b.dataset.force), true)));
+}
+async function quitApp(a, force) {
+  if (!a) return;
+  const ok = await modal(force ? `Forcer ${a.name} à quitter ?` : `Quitter ${a.name} ?`,
+    force ? `<p>${esc(a.name)} ne s'est pas fermée. Forcer la fermeture <b>perd tout travail non enregistré</b> dans cette appli.</p>`
+          : `<p>Libère environ <b>${fmtBytes(a.rss)}</b> de mémoire (valeur approximative : une partie est partagée avec macOS).</p><p>L'appli peut te demander d'enregistrer avant de se fermer.</p>`,
+    [{ label: "Annuler", value: false }, { label: force ? "Forcer à quitter" : "Quitter", value: true, cls: force ? "danger" : "primary" }]);
+  if (!ok) return;
+  const before = last ? last.mem.used : null;
+  const r = await post("/api/quit-app", { pid: a.pid, force });
+  toast(esc(r.msg), r.ok ? "ok" : "err");
+  if (r.ok) {
+    pendingQuit.set(a.pid, Date.now());
+    setTimeout(() => { if (last && before != null) { const freed = before - last.mem.used;
+      if (freed > 50 * 1024 ** 2) toast(`Mémoire libérée : <span class="freed">${fmtBytes(freed)}</span>`, "ok"); } }, 4000);
+  }
+  loadApps();
+}
+$("#apps-refresh").addEventListener("click", () => { loadApps(); loadVm(); });
+
+// ---------------------------------------------------------------- purge (cache disque)
+async function loadVm() {
+  try { const v = await (await fetch("/api/vm")).json(); $("#purge-cache").textContent = fmtBytes(v.cache); return v; }
+  catch (e) { return null; }
+}
+$("#purge-btn").addEventListener("click", async () => {
+  const v = await loadVm();
+  const ok = await modal("Vider le cache disque ?",
+    `<p>macOS garde en ce moment <b>${v ? fmtBytes(v.cache) : "?"}</b> de fichiers en cache dans la mémoire. La purge rend cette place disponible tout de suite.</p>
+     <p>Aucune appli n'est fermée et rien n'est supprimé sur le disque. Le cache se reremplit ensuite tout seul.</p>
+     <p>macOS va te demander ton mot de passe dans sa propre fenêtre : Auspex ne le voit pas.</p>`,
+    [{ label: "Annuler", value: false }, { label: "Purger", value: true, cls: "primary" }]);
+  if (!ok) return;
+  const b = $("#purge-btn"), out = $("#purge-result"); b.disabled = true; b.textContent = "En attente du mot de passe…";
+  try {
+    const r = await post("/api/purge", { confirm: "PURGE" });
+    if (r.ok) {
+      const msg = `Mémoire libre : ${fmtBytes(r.before.free)} → <b>${fmtBytes(r.after.free)}</b> (<span class="freed">+${fmtBytes(Math.max(0, r.freed))}</span>). Cache de fichiers : ${fmtBytes(r.before.cache)} → ${fmtBytes(r.after.cache)}.`;
+      out.innerHTML = msg + " Regarde la pression mémoire : c'est elle qui compte, et elle bouge peu."; out.hidden = false;
+      toast(msg, "ok", 10000);
+    } else toast(esc(r.msg), "err");
+  } catch (e) { /* toast déjà affiché */ }
+  b.disabled = false; b.textContent = "Purger…"; loadVm();
+});
+
+// ---------------------------------------------------------------- stockage
+const ICONS = {
+  layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5", doc: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7",
+  box: "M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9", code: "m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16",
+  file: "M6 3h9l4 4v14H6zM14 3v5h5", folder: "M3 6h6l2 2h10v11H3z",
+};
+const sel = new Map();   // id -> item
+let scanData = null;
+async function startScan() {
+  const btn = $("#scan-btn"); btn.disabled = true; btn.textContent = "Analyse en cours…";
+  $("#scan-prog").hidden = false;
+  await post("/api/scan");
+  const poll = async () => {
+    const st = await (await fetch("/api/scan")).json();
+    $("#scan-bar").style.width = st.progress * 100 + "%"; $("#scan-step").textContent = st.step;
+    if (st.running) return setTimeout(poll, 400);
+    btn.disabled = false; btn.textContent = "Relancer l'analyse";
+    setTimeout(() => { $("#scan-prog").hidden = true; }, 800);
+    if (st.result) { scanData = st.result; sel.clear(); renderCats(); }
+  };
+  poll();
+}
+$("#scan-btn").addEventListener("click", startScan);
+function renderCats() {
+  const box = $("#cats");
+  const open = new Set($$(".cat.open", box).map(c => c.dataset.cat));
+  for (const c of scanData.categories) c.total_all = c.items.reduce((a, i) => a + i.size, 0);
+  const maxItem = Math.max(1, ...scanData.categories.flatMap(c => c.items.map(i => i.size)));
+  box.innerHTML = scanData.categories.map(c => `
+    <div class="cat${open.has(c.key) ? " open" : ""}" data-cat="${c.key}">
+      <button class="cat-head" aria-expanded="${open.has(c.key)}">
+        <span class="cat-ico"><svg viewBox="0 0 24 24"><path d="${ICONS[c.icon] || ICONS.file}"/></svg></span>
+        <span class="cat-title"><b>${esc(c.title)}</b><span>${esc(c.desc)}</span></span>
+        <span class="cat-size">${c.items.length ? fmtBytes(c.total_all) : "rien"}</span>
+        <svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
+      <div class="cat-body">
+        ${c.items.some(i => i.trashable) ? `<div class="cat-tools"><button class="ghost small" data-all="${c.key}">Tout sélectionner</button></div>` : ""}
+        ${c.items.length ? c.items.map(i => `
+          <label class="item" data-id="${i.id}">
+            ${i.trashable ? `<input type="checkbox" data-sel="${i.id}">` : `<span></span>`}
+            <span class="nm"><b>${esc(i.name)}</b><small>${esc(i.path)}${i.note ? ` · <span class="note">${esc(i.note)}</span>` : ""}</small></span>
+            <span class="mbar"><i style="width:${Math.max(1, 100 * i.size / maxItem)}%"></i></span>
+            <span class="sz">${fmtBytes(i.size)}</span>
+            <span class="act"><button class="linkbtn" data-reveal="${i.id}">Afficher</button></span>
+          </label>`).join("") : `<p class="empty">Rien à signaler ici.</p>`}
+      </div>
+    </div>`).join("");
+  $$(".cat-head", box).forEach(h => h.addEventListener("click", () => {
+    const c = h.parentElement; c.classList.toggle("open"); h.setAttribute("aria-expanded", c.classList.contains("open")); }));
+  $$("[data-sel]", box).forEach(cb => cb.addEventListener("change", () => {
+    const it = findItem(cb.dataset.sel); cb.checked ? sel.set(it.id, it) : sel.delete(it.id); updateSel(); }));
+  $$("[data-all]", box).forEach(b => b.addEventListener("click", () => {
+    const c = scanData.categories.find(x => x.key === b.dataset.all);
+    const all = c.items.filter(i => i.trashable).every(i => sel.has(i.id));
+    c.items.filter(i => i.trashable).forEach(i => { all ? sel.delete(i.id) : sel.set(i.id, i); const cb = $(`[data-sel="${i.id}"]`); if (cb) cb.checked = !all; });
+    b.textContent = all ? "Tout sélectionner" : "Tout désélectionner"; updateSel(); }));
+  $$("[data-reveal]", box).forEach(b => b.addEventListener("click", e => { e.preventDefault(); post("/api/reveal", { id: b.dataset.reveal }); }));
+  updateSel();
+}
+const findItem = id => scanData.categories.flatMap(c => c.items).find(i => i.id === id);
+function updateSel() {
+  const total = [...sel.values()].reduce((a, i) => a + i.size, 0);
+  $("#sel-text").innerHTML = `<b>${sel.size}</b> élément${sel.size > 1 ? "s" : ""} · ${fmtBytes(total)}`;
+  $("#selbar").hidden = !(view === "storage" && sel.size);
+}
+$("#sel-clear").addEventListener("click", () => { sel.clear(); $$("[data-sel]").forEach(c => c.checked = false); updateSel(); });
+$("#sel-trash").addEventListener("click", async () => {
+  const items = [...sel.values()], total = items.reduce((a, i) => a + i.size, 0);
+  const personal = items.some(i => scanData.categories.find(c => c.key === "big").items.includes(i));
+  const ok = await modal(`Mettre ${items.length} élément${items.length > 1 ? "s" : ""} à la Corbeille ?`,
+    `<p>Total : <b>${fmtBytes(total)}</b>. Rien n'est effacé : tu peux tout remettre depuis la Corbeille du Finder.</p>
+     ${personal ? `<p><b>Attention :</b> la sélection contient des fichiers personnels.</p>` : ""}
+     <ul>${items.slice(0, 20).map(i => `<li>${esc(i.name)} · ${fmtBytes(i.size)}</li>`).join("")}${items.length > 20 ? `<li>… et ${items.length - 20} autres</li>` : ""}</ul>
+     <p>La place sera vraiment libérée quand tu videras la Corbeille.</p>`,
+    [{ label: "Annuler", value: false }, { label: "Mettre à la Corbeille", value: true, cls: "primary" }]);
+  if (!ok) return;
+  $("#sel-trash").disabled = true;
+  try {
+    const r = await post("/api/trash", { ids: items.map(i => i.id) });
+    const done = new Set(r.done);
+    const moved = items.filter(i => done.has(i.id)).reduce((a, i) => a + i.size, 0);
+    for (const id of r.done) { const row = $(`.item[data-id="${id}"]`); if (row) { row.classList.add("gone"); setTimeout(() => row.remove(), 400); } sel.delete(id); }
+    for (const c of scanData.categories) c.items = c.items.filter(i => !done.has(i.id));
+    if (r.done.length) toast(`${r.done.length} élément${r.done.length > 1 ? "s" : ""} mis à la Corbeille (<span class="freed">${fmtBytes(moved)}</span>). Vide la Corbeille pour récupérer la place.`, "ok", 8000);
+    if (r.failed.length) toast(`${r.failed.length} élément${r.failed.length > 1 ? "s" : ""} non déplacé${r.failed.length > 1 ? "s" : ""} : macOS les protège ou ils sont en cours d'utilisation.`, "err", 8000);
+    setTimeout(renderCats, 450);
+  } finally { $("#sel-trash").disabled = false; updateSel(); }
+});
+$("#empty-trash").addEventListener("click", async () => {
+  const ok = await modal("Vider la Corbeille ?",
+    `<p>C'est le seul geste définitif d'Auspex : <b>tout ce qui est dans la Corbeille sera effacé pour de bon</b>, y compris ce que tu y avais mis toi-même.</p>
+     <p>La première fois, macOS te demandera d'autoriser Auspex à piloter le Finder.</p>
+     <p>Tape <b>VIDER</b> pour confirmer :</p><input type="text" id="confirm-txt" autocomplete="off" spellcheck="false">`,
+    [{ label: "Annuler", value: false }, { label: "Vider définitivement", value: true, cls: "danger",
+       check: () => $("#confirm-txt").value.trim().toUpperCase() === "VIDER" }]);
+  if (!ok) return;
+  const b = $("#empty-trash"); b.disabled = true; b.textContent = "Vidage…";
+  try {
+    const r = await post("/api/empty-trash", { confirm: "VIDER" });
+    toast(r.ok ? `${esc(r.msg)} Place récupérée : <span class="freed">${fmtBytes(Math.max(0, r.free_delta))}</span>` : esc(r.msg), r.ok ? "ok" : "err", 9000);
+  } finally { b.disabled = false; b.textContent = "Vider la Corbeille…"; }
+});
+
+// ---------------------------------------------------------------- outils de maintenance
+const LOCK = `<svg class="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+const TOOLS = [
+  { id: "purge", admin: true, title: "Vider le cache disque (purge)", btn: "Purger",
+    text: "Rend disponible la mémoire que macOS utilise comme cache de fichiers. Ne ferme aucune appli. Utile avant un gros jeu ou un export.",
+    meta: "Instantané. Résultat : mémoire libre avant → après." },
+  { id: "dns", admin: true, title: "Vider le cache DNS", btn: "Vider",
+    text: "Oublie les adresses de sites mémorisées. À faire quand un site ne s'ouvre plus alors qu'Internet marche, ou après un changement de box.",
+    meta: "Instantané. Résultat : temps de résolution d'un site." },
+  { id: "verify", title: "Vérifier le SSD", btn: "Vérifier",
+    text: "Contrôle le système de fichiers (APFS) du SSD en lecture seule, comme S.O.S. dans Utilitaire de disque, sans rien modifier.",
+    meta: "Environ 15 s. Résultat : verdict et remarques." },
+  { id: "finder", title: "Relancer le Finder", btn: "Relancer",
+    text: "Quand le Finder ne répond plus, que le bureau ou une fenêtre est figé. Les fenêtres du Finder se rouvrent.",
+    meta: "2 s. Aucune donnée perdue." },
+  { id: "dock", title: "Relancer le Dock", btn: "Relancer",
+    text: "Quand le Dock, Mission Control ou le changement d'appli (⌘⇥) se bloque.",
+    meta: "2 s. Aucune donnée perdue." },
+  { id: "spotlight", admin: true, slow: true, title: "Reconstruire l'index Spotlight", btn: "Reconstruire",
+    text: "Quand la recherche Spotlight ne trouve plus des fichiers qui existent. Efface l'index et le refait entièrement.",
+    meta: "De 30 min à quelques heures en arrière-plan : le Mac chauffe un peu pendant ce temps." },
+];
+function renderTools() {
+  $("#tools").innerHTML = TOOLS.map(t => `<div class="tool" id="tool-${t.id}">
+    <h3>${t.admin ? LOCK : ""}${esc(t.title)}</h3><p>${esc(t.text)}</p><p class="meta">${esc(t.meta)}</p>
+    <div class="res" hidden></div>
+    <div class="foot"><span class="meta">${t.admin ? "Mot de passe demandé" : "Sans mot de passe"}</span>
+      <button class="${t.slow ? "ghost" : "primary"} small" data-tool="${t.id}">${esc(t.btn)}</button></div></div>`).join("");
+  $$("[data-tool]").forEach(b => b.addEventListener("click", () => runTool(TOOLS.find(t => t.id === b.dataset.tool), b)));
+}
+async function runTool(t, b) {
+  if (t.admin || t.slow) {
+    const ok = await modal(t.title + " ?", `<p>${esc(t.text)}</p><p class="hint">${esc(t.meta)}</p>` +
+      (t.admin ? `<p>macOS va te demander ton mot de passe dans sa propre fenêtre.</p>` : ""),
+      [{ label: "Annuler", value: false }, { label: t.btn, value: true, cls: "primary" }]);
+    if (!ok) return;
+  }
+  const card = $("#tool-" + t.id), res = $(".res", card), label = b.textContent;
+  b.disabled = true; b.textContent = t.admin ? "Mot de passe…" : "En cours…";
+  try {
+    const r = await post("/api/tool", { id: t.id, confirm: t.id });
+    let html = esc(r.msg || "");
+    if (t.id === "purge" && r.ok) {
+      html = `Mémoire libre : ${fmtBytes(r.before.free)} → <b>${fmtBytes(r.after.free)}</b> (<span class="freed">+${fmtBytes(Math.max(0, r.freed))}</span>). Cache de fichiers : ${fmtBytes(r.before.cache)} → ${fmtBytes(r.after.cache)}.`;
+      loadVm();
+    }
+    if (r.details && r.details.length) html += `<details><summary class="meta">Détails techniques</summary><ul>${r.details.map(d => `<li>${esc(d)}</li>`).join("")}</ul></details>`;
+    res.innerHTML = html; res.className = "res " + (r.ok ? "ok" : "err"); res.hidden = false;
+    toast(r.ok ? `${esc(t.title)} : terminé.` : esc(r.msg), r.ok ? "ok" : "err");
+  } catch (e) { /* toast déjà affiché */ }
+  b.disabled = false; b.textContent = label;
+}
+renderTools();
+
+async function loadStartup() {
+  try {
+    const items = await (await fetch("/api/startup")).json();
+    $("#startup").innerHTML = items.length ? items.map(i => `<div class="st-item">
+      <b>${esc(i.label)}</b><span class="tag ${i.loaded ? "on" : ""}">${i.disabled ? "désactivé" : i.loaded ? "actif" : "pas chargé"}</span>
+      <small>${esc(i.when)} · ${esc(i.scope)}${i.program ? " · " + esc(i.program) : ""}</small></div>`).join("")
+      : `<p class="empty">Aucun programme lancé automatiquement en dehors de macOS.</p>`;
+  } catch (e) { $("#startup").innerHTML = `<p class="empty">Lecture impossible.</p>`; }
+}
+$("#startup-refresh").addEventListener("click", loadStartup);
+
+// ---------------------------------------------------------------- désinstalleur
+let unApps = [], unCur = null;
+async function loadUnApps() {
+  try { unApps = await (await fetch("/api/uninstall/apps")).json(); } catch (e) { unApps = []; }
+  $("#un-apps").innerHTML = unApps.length ? unApps.map(a => `<button class="un-app ${unCur && unCur.app === a.id ? "on" : ""}" data-un="${a.id}">
+      <b>${esc(a.name)}</b><small>${esc(a.version ? "v" + a.version + " · " : "")}${esc(a.where)}${a.store ? " · App Store" : ""}${a.running ? " · ouverte" : ""}</small></button>`).join("")
+    : `<p class="empty">Aucune appli tierce trouvée.</p>`;
+  $$("[data-un]").forEach(b => b.addEventListener("click", () => inspectApp(b.dataset.un)));
+  if (unCur && !unApps.some(a => a.id === unCur.app)) { unCur = null; $("#un-detail").innerHTML = `<p class="empty">← Choisis une appli.</p>`; }
+}
+async function inspectApp(id) {
+  $$(".un-app").forEach(b => b.classList.toggle("on", b.dataset.un === id));
+  $("#un-detail").innerHTML = `<p class="empty">Recherche de ce qu'elle a laissé…</p>`;
+  const r = await (await fetch("/api/uninstall/inspect?id=" + encodeURIComponent(id))).json();
+  if (!r.ok) { $("#un-detail").innerHTML = `<p class="empty">${esc(r.msg)}</p>`; return; }
+  const a = unApps.find(x => x.id === id) || {};
+  unCur = { app: id, items: r.items, name: r.app.name, running: a.running };
+  $("#un-detail").innerHTML = `<h3 class="sub" style="margin-top:0">${esc(r.app.name)} <small class="hint">${esc(r.app.bundle)}</small></h3>
+    ${r.items.map(i => `<label class="un-row ${i.kind}"><input type="checkbox" data-uid="${i.id}" ${i.kind !== "maybe" ? "checked" : ""}>
+      <span><span class="lab">${esc(i.label)}</span><small>${esc(i.path)}</small></span>
+      <b>${i.size == null ? "?" : fmtBytes(i.size)}</b></label>`).join("")}
+    <div class="un-foot"><span class="hint" id="un-sum"></span>
+      <button class="danger small" id="un-go">Mettre à la Corbeille</button></div>
+    ${a.running ? `<p class="hint">Elle est ouverte : quitte-la avant.</p>` : ""}`;
+  const sum = () => { const sel = unCur.items.filter(i => $(`[data-uid="${i.id}"]`).checked);
+    $("#un-sum").textContent = `${sel.length} élément(s) · ${fmtBytes(sel.reduce((t, i) => t + (i.size || 0), 0))}`; return sel; };
+  $$("[data-uid]").forEach(c => c.addEventListener("change", sum)); sum();
+  $("#un-go").addEventListener("click", async () => {
+    const sel = sum(); if (!sel.length) return;
+    const withApp = sel.some(i => i.kind === "app");
+    const ok = await modal(withApp ? `Désinstaller ${unCur.name} ?` : `Nettoyer les restes de ${unCur.name} ?`,
+      `<p><b>${sel.length}</b> élément(s), <b>${fmtBytes(sel.reduce((t, i) => t + (i.size || 0), 0))}</b>, vont dans la Corbeille.</p>
+       ${sel.some(i => i.kind === "maybe") ? `<p>Tu as coché des dossiers « à vérifier » : assure-toi qu'ils ne servent pas à une autre appli.</p>` : ""}
+       <p>Tu peux tout récupérer depuis la Corbeille (clic droit → Remettre) tant qu'elle n'est pas vidée.</p>`,
+      [{ label: "Annuler", value: false }, { label: "Mettre à la Corbeille", value: true, cls: "danger" }]);
+    if (!ok) return;
+    const before = last ? last.disk.free : null;
+    const res = await post("/api/uninstall", { app: unCur.app, ids: sel.map(i => i.id), confirm: "CORBEILLE" });
+    toast(esc(res.msg), res.ok ? "ok" : "err", 9000);
+    if (res.done && res.done.length) { unCur = null; $("#un-detail").innerHTML = `<p class="empty">${esc(res.msg)}</p>`; loadUnApps(); }
+  });
+}
+$("#un-refresh").addEventListener("click", loadUnApps);
+
+// ================================================================ Auspex 3 : historique, diagnostic, bilan, doublons
+const fdt = (t, opt) => new Date(t * 1000).toLocaleString("fr-FR", opt || { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fday = t => new Date(t * 1000).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+const fdur = s => s == null ? "en cours" : s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s` : `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}`;
+async function getJSON(u) { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return r.json(); }
+
+// ---------------------------------------------------------------- graphique temporel (historique)
+const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; document.body.appendChild(tip);
+function tsChart(canvas, ts, series, o = {}) {
+  // hauteur CSS mémorisée une fois : l'attribut height change dès qu'on redimensionne le canevas pour l'écran Retina
+  if (!canvas.dataset.h) canvas.dataset.h = canvas.getAttribute("height");
+  const dpr = devicePixelRatio || 1, w = canvas.clientWidth, h = +canvas.dataset.h;
+  canvas.style.height = h + "px";
+  if (!w) return;
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  const x = canvas.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
+  const padL = 40, padR = 8, padT = 6, padB = 20;
+  let lo = o.min ?? Infinity, hi = o.max ?? -Infinity;
+  for (const s of series) for (const v of s.vals) if (v != null) { if (o.min == null) lo = Math.min(lo, v); if (o.max == null) hi = Math.max(hi, v); }
+  if (!isFinite(lo) || !isFinite(hi)) { x.fillStyle = C.ink3; x.font = "12px -apple-system"; x.fillText("Pas encore de données sur cette période.", padL, h / 2); canvas._d = null; return; }
+  if (hi - lo < (o.span || 1)) { const m = (hi + lo) / 2; lo = o.min ?? m - (o.span || 1) / 2; hi = lo + (o.span || 1); }
+  const t0 = ts[0], t1 = ts[ts.length - 1] || t0 + 1;
+  const X = t => padL + (w - padL - padR) * (t1 === t0 ? 0.5 : (t - t0) / (t1 - t0));
+  const Y = v => padT + (h - padT - padB) * (1 - (v - lo) / (hi - lo));
+  x.font = "10px -apple-system"; x.lineWidth = 1;
+  for (const g of [lo, (lo + hi) / 2, hi]) {
+    const y = Math.round(Y(g)) + .5; x.strokeStyle = C.line; x.beginPath(); x.moveTo(padL, y); x.lineTo(w - padR, y); x.stroke();
+    x.fillStyle = C.ink3; x.textAlign = "right"; x.fillText((o.fmt || nf)(g), padL - 5, y + 3);
+  }
+  x.textAlign = "center";
+  const span = t1 - t0, n = 4;
+  for (let i = 0; i <= n; i++) { const t = t0 + span * i / n; x.fillText(span > 2 * 86400 ? fday(t) : fdt(t, { hour: "2-digit", minute: "2-digit" }), Math.min(w - 30, Math.max(padL + 20, X(t))), h - 5); }
+  const gap = (o.step || 60) * 3;   // trou dans la courbe quand le Mac était éteint ou en veille
+  for (const s of series) {
+    const col = C[s.color] || s.color; x.strokeStyle = col; x.lineWidth = s.width || 1.6; x.lineJoin = "round"; x.beginPath();
+    let on = false, prev = null;
+    s.vals.forEach((v, i) => {
+      if (v == null || (prev != null && ts[i] - prev > gap)) on = false;
+      if (v != null) { const px = X(ts[i]), py = Y(v); on ? x.lineTo(px, py) : x.moveTo(px, py); on = true; }
+      prev = ts[i];
+    });
+    x.stroke();
+    // point isolé (début de l'historique, ou entre deux mises en veille) : un petit rond, sinon il serait invisible
+    x.fillStyle = col;
+    s.vals.forEach((v, i) => {
+      if (v == null) return;
+      const l = i > 0 && s.vals[i - 1] != null && ts[i] - ts[i - 1] <= gap, r = i < s.vals.length - 1 && s.vals[i + 1] != null && ts[i + 1] - ts[i] <= gap;
+      if (!l && !r) { x.beginPath(); x.arc(X(ts[i]), Y(v), 2.5, 0, 7); x.fill(); }
+    });
+  }
+  canvas._d = { ts, series, X, padL, padR, w, o };
+}
+function attachTip(canvas) {
+  canvas.addEventListener("mousemove", e => {
+    const d = canvas._d; if (!d || !d.ts.length) { tip.hidden = true; return; }
+    const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left;
+    let best = 0, bd = Infinity; d.ts.forEach((t, i) => { const dd = Math.abs(d.X(t) - mx); if (dd < bd) { bd = dd; best = i; } });
+    tip.innerHTML = `<b>${esc(fdt(d.ts[best]))}</b><br>` + d.series.map(s => `${esc(s.label)} : ${s.vals[best] == null ? "—" : esc((s.fmt || d.o.fmt || nf)(s.vals[best]))}`).join("<br>");
+    tip.hidden = false; tip.style.left = Math.min(innerWidth - 220, e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px";
+  });
+  canvas.addEventListener("mouseleave", () => { tip.hidden = true; });
+}
+$$(".hc").forEach(attachTip);
+
+let histDays = 7, histData = null;
+async function loadHistory() {
+  try { histData = await getJSON(`/api/history/series?days=${histDays}&points=360`); } catch (e) { histData = null; }
+  drawHistory();
+  loadWear();
+}
+function drawHistory() {
+  const d = histData; if (!d) return;
+  $("#hist-since").textContent = d.since ? `Historique depuis le ${fdt(d.since, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} · un point = ${d.step >= 3600 ? d.step / 3600 + " h" : d.step / 60 + " min"}` : "L'historique commence : reviens dans quelques minutes.";
+  const T = d.ts, st = d.step, deg = v => nf(v) + " °C", W = v => nf(v, 1) + " W";
+  tsChart($("#hc-temp"), T, [{ vals: d.cpu_t, color: "cobalt", label: "CPU moyenne", fmt: deg }, { vals: d.cpu_t_max, color: "red", label: "CPU pointe", width: 1, fmt: deg }, { vals: d.gpu_t, color: "gpu", label: "GPU", width: 1.2, fmt: deg }], { fmt: deg, span: 10, step: st });
+  tsChart($("#hc-mem"), T, [{ vals: d.pressure, color: "cobalt", label: "Pression", fmt: v => nf(v) + " %" }, { vals: d.swap_gb.map(v => v == null ? null : v * 10), color: "amber", label: "Swap", fmt: v => nf(v / 10, 2) + " Go" }], { min: 0, max: 100, fmt: v => nf(v) + " %", step: st });
+  tsChart($("#hc-power"), T, [{ vals: d.sys_w, color: "teal", label: "Machine", fmt: W }, { vals: d.dc_in_w.map(v => v != null && v < 0.5 ? null : v), color: "amber", label: "Entrée câble", fmt: W }], { min: 0, fmt: v => nf(v) + " W", span: 5, step: st });
+  tsChart($("#hc-batt"), T, [{ vals: d.batt_pct, color: "teal", label: "Charge", fmt: v => nf(v) + " %" }], { min: 0, max: 100, fmt: v => nf(v) + " %", step: st });
+  tsChart($("#hc-net"), T, [{ vals: d.inet_ms, color: "cobalt", label: "Latence", fmt: v => nf(v) + " ms" }, { vals: d.inet_loss, color: "red", label: "Pertes", width: 1, fmt: v => nf(v) + " %" }], { min: 0, fmt: v => nf(v), span: 20, step: st });
+  tsChart($("#hc-disk"), T, [{ vals: d.disk_free_gb, color: "cobalt", label: "Libre", fmt: v => nf(v, 1) + " Go" }], { fmt: v => nf(v) + " Go", span: 4, step: st });
+}
+$$("#v-history .seg button").forEach(b => b.addEventListener("click", () => {
+  $$("#v-history .seg button").forEach(x => x.classList.toggle("on", x === b)); histDays = +b.dataset.days; loadHistory();
+}));
+addEventListener("resize", () => { if (view === "history") drawHistory(); });
+$("#hist-export").addEventListener("click", async () => {
+  try { const r = await post("/api/history/export", { days: histDays }); toast(esc(r.msg), r.ok ? "ok" : "err", 8000); } catch (e) { /* déjà signalé */ }
+});
+
+async function loadWear() {
+  let r; try { r = await getJSON("/api/battery"); } catch (e) { return; }
+  const b = r.now || {}, p = r.projection || {};
+  const proj = p.date_80 ? `Vers le <b>${esc(new Date(p.date_80).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}</b> (tendance mesurée sur ${p.days_of_data} jours).`
+    : `Il faut au moins <b>14 jours de relevés</b> pour une projection sérieuse (${p.days_of_data || 0} jour${p.days_of_data > 1 ? "s" : ""} pour l'instant). Auspex note la capacité une fois par jour.`;
+  const cyc = p.date_cycles_design ? `Au rythme mesuré (${nf(p.cycles_per_day, 2)} cycle/jour), les ${b.cycles_design} cycles seraient atteints vers ${esc(new Date(p.date_cycles_design).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}.` : "";
+  $("#wear-body").innerHTML = b.health_pct == null ? `<p class="empty">Pas de batterie détectée.</p>` : `
+    <div class="wear">
+      <div class="stat"><small>Capacité restante</small><b>${nf(b.health_pct, 1)} %</b><small>${b.full_mah} mAh sur ${b.design_mah} d'origine</small></div>
+      <div class="stat"><small>Cycles</small><b>${b.cycles}</b><small>Apple garantit 80 % de capacité jusqu'à ${b.cycles_design || 1000} cycles</small></div>
+      <div class="stat"><small>Passage sous 80 %</small><b>${p.date_80 ? esc(new Date(p.date_80).toLocaleDateString("fr-FR", { month: "short", year: "numeric" })) : "—"}</b><small>${p.date_80 ? "projection" : "en attente de données"}</small></div>
+    </div>
+    <p class="hint">${proj} ${cyc} Une batterie s'use plus vite au début, puis plus lentement : la projection se précise avec le temps.</p>`;
+}
+
+// ---------------------------------------------------------------- diagnostic
+let diagData = null, diagFilter = "all", energyH = 24;
+const KIND_LABEL = { crash: "Plantages", memory: "Mémoire saturée", panic: "Paniques", hang: "Blocages", fault: "Erreurs internes", cpu: "Processeur", disk: "Écritures SSD", wakeups: "Réveils" };
+const KIND_DOT = { panic: "bad", crash: "warn", memory: "warn", hang: "warn", fault: "info", cpu: "info", disk: "info", wakeups: "info" };
+async function loadDiag() {
+  try { diagData = await getJSON("/api/diag"); } catch (e) { return; }
+  const d = diagData;
+  const boots = d.boots || [];
+  $("#dg-boots").innerHTML = (d.unexpected.length ? `<p class="hint">Un démarrage sans arrêt propre juste avant = coupure de courant, batterie vide, arrêt forcé (bouton maintenu) ou plantage.</p>` : `<p class="hint">Aucun redémarrage imprévu sur 30 jours.</p>`)
+    + boots.slice(0, 8).map(b => `<div class="ev"><i class="dot ${b.clean ? "" : b.panic ? "bad" : "warn"}"></i>
+      <span>${b.clean ? (b.first_record ? "Démarrage (début du journal)" : "Démarrage normal") : b.panic ? "Redémarrage après une panique du noyau" : "Redémarrage imprévu"}</span><time>${esc(fdt(b.ts))}</time></div>`).join("");
+  const outs = d.outages || [];
+  const KO = { wifi: "Wi-Fi coupé", box: "Box injoignable", internet: "Internet coupé (box OK)" };
+  $("#dg-out").innerHTML = outs.length ? outs.slice(0, 30).map(o => `<div class="ev"><i class="dot ${o.kind === "internet" ? "warn" : "bad"}"></i>
+      <span>${esc(KO[o.kind] || o.kind)}<small>durée ${esc(fdur(o.seconds))}</small></span><time>${esc(fdt(o.start))}</time></div>`).join("")
+    : `<p class="empty">Aucune coupure enregistrée${d.energy.samples ? "" : " (le suivi vient de commencer)"}.</p>`;
+  renderEnergy();
+  $("#dg-hogs").innerHTML = d.hogs.length ? d.hogs.slice(0, 8).map(h => `<div class="ev"><i class="dot info"></i>
+      <span>${esc(h.name)}<small>${esc(h.label)}</small></span><time>${h.count} fois · dernière ${esc(fdt(h.last))}</time></div>`).join("")
+    : `<p class="empty">Rien de signalé.</p>`;
+  const kinds = Object.keys(d.count).filter(k => KIND_LABEL[k]);
+  $("#dg-filter").innerHTML = `<button data-k="all" class="${diagFilter === "all" ? "on" : ""}">Tout</button>` + kinds.map(k => `<button data-k="${k}" class="${diagFilter === k ? "on" : ""}">${esc(KIND_LABEL[k])} (${d.count[k]})</button>`).join("");
+  $$("#dg-filter button").forEach(b => b.addEventListener("click", () => { diagFilter = b.dataset.k; loadDiagReps(); $$("#dg-filter button").forEach(x => x.classList.toggle("on", x === b)); }));
+  loadDiagReps();
+}
+function renderEnergy() {
+  const e = energyH === 24 ? diagData.energy : diagData.energy7;
+  const max = Math.max(0.1, ...e.items.map(i => i.avg_power));
+  $("#dg-energy").innerHTML = e.items.length ? e.items.map(i => `<div class="ebar"><span title="${esc(i.name)}">${esc(i.name)}</span>
+      <div class="bar"><i style="width:${100 * i.avg_power / max}%"></i></div><b>${nf(i.avg_power, 1)}</b></div>`).join("")
+      + `<p class="hint">${e.samples} relevé${e.samples > 1 ? "s" : ""}. Chiffre = impact énergétique moyen (même unité que le Moniteur d'activité, 100 ≈ un cœur à fond).</p>`
+    : `<p class="empty">Premier relevé dans 2 minutes : Auspex vient de commencer à noter qui consomme.</p>`;
+}
+$$("#dg-eseg button").forEach(b => b.addEventListener("click", () => {
+  energyH = +b.dataset.h; $$("#dg-eseg button").forEach(x => x.classList.toggle("on", x === b)); if (diagData) renderEnergy();
+}));
+function loadDiagReps() {
+  const reps = diagData.reports.filter(r => diagFilter === "all" || r.kind === diagFilter);
+  $("#dg-reps").innerHTML = reps.length ? reps.slice(0, 60).map(r => `<div class="ev"><i class="dot ${KIND_DOT[r.kind] || "info"}"></i>
+      <span>${esc(r.name)} · ${esc(r.label)}${r.detail ? `<small>${esc(r.detail)}</small>` : ""}</span>
+      <time>${esc(fdt(r.ts))} <button class="linkbtn" data-rts="${r.ts}">Afficher</button></time></div>`).join("")
+    : `<p class="empty">Aucun incident.</p>`;
+  $$("[data-rts]").forEach(b => b.addEventListener("click", () => post("/api/diag/reveal", { ts: +b.dataset.rts })));
+}
+
+// ---------------------------------------------------------------- bilan de santé
+const ckRing = ring($("#ck-ring"), 220, 18);
+let ckTimer = null;
+const scoreColor = s => s >= 85 ? C.teal : s >= 70 ? C.cobalt : s >= 50 ? C.amber : C.red;
+async function loadCheckup() {
+  let st; try { st = await getJSON("/api/checkup"); } catch (e) { return; }
+  $("#ck-prog").hidden = !st.running; $("#ck-run").disabled = st.running;
+  if (st.running) { $("#ck-bar").style.width = (100 * st.progress) + "%"; $("#ck-step").textContent = st.step; clearTimeout(ckTimer); ckTimer = setTimeout(loadCheckup, 800); }
+  const r = st.result;
+  if (r && r.score != null) {
+    ckRing(r.score / 100, scoreColor(r.score), String(r.score), "sur 100");
+    $("#ck-grade").textContent = r.grade;
+    $("#ck-when").textContent = `Bilan du ${fdt(r.ts, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}. Il ne modifie rien sur le Mac.`;
+    $("#ck-list").innerHTML = r.checks.map(c => `<div class="ck-row"><i class="dot ${c.status === "ok" ? "" : c.status}"></i>
+      <b>${esc(c.area)}<small>${esc(c.title)}</small></b>
+      <span class="val">${esc(c.value || "—")}<small>${esc(c.advice)}</small></span>
+      <span class="lost">${c.lost ? "−" + c.lost : "✓"}</span></div>`).join("");
+  } else if (r && r.error) { $("#ck-list").innerHTML = `<p class="empty">Le bilan a échoué : ${esc(r.error)}</p>`; }
+  else ckRing(0, C.line, "—", "");
+  loadActions();
+}
+async function loadActions() {
+  let rep; try { rep = await getJSON("/api/report"); } catch (e) { return; }
+  const a = rep.actions || [];
+  $("#ck-actions").innerHTML = a.length ? a.slice(0, 20).map(x => `<div class="ev"><i class="dot ${x.ok ? "" : "warn"}"></i>
+    <span>${esc(x.what)}<small>${esc(x.detail)}</small></span><time>${esc(fdt(x.ts))}</time></div>`).join("") : `<p class="empty">Aucune action enregistrée.</p>`;
+}
+$("#ck-run").addEventListener("click", async () => {
+  try { await post("/api/checkup/start", {}); } catch (e) { return; }
+  $("#ck-prog").hidden = false; setTimeout(loadCheckup, 300);
+});
+
+// ---------------------------------------------------------------- rapport de maintenance (PDF)
+async function makeReport() {
+  let r; try { r = await getJSON("/api/report"); } catch (e) { toast("Rapport impossible : serveur injoignable.", "err"); return; }
+  const m = r.machine || {}, n = r.now || {}, b = (r.battery || {}).now || {}, p = (r.battery || {}).projection || {}, ck = r.checkup;
+  const s7 = r.stats7 || {}, s30 = r.stats30 || {};
+  const row = (k, v) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`;
+  const d = n.disk || {};
+  const hrs = m2 => m2 ? `${Math.round(m2 / 60)} h de mesures` : "pas encore d'historique";
+  const html = `
+    <h1>Rapport de maintenance</h1>
+    <p class="meta">${esc(fdt(r.ts, { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }))} · Auspex ${esc(r.version)}</p>
+    <section><h2>Machine</h2><table>
+      ${row("Nom", esc(m.host || "—"))}${row("Modèle", esc(m.model || "—"))}${row("Puce", esc(m.chip || "—") + (m.mem_gb ? ` · ${m.mem_gb} Go de mémoire` : ""))}
+      ${row("Système", esc(m.macos || "—"))}${row("Session", esc(fmtUptime(n.uptime || 0)))}</table></section>
+    <section><h2>Note de santé</h2>${ck ? `<p><span class="score">${ck.score}/100</span> &nbsp; ${esc(ck.grade)} <span class="meta">(bilan du ${esc(fdt(ck.ts))})</span></p>
+      <table>${ck.checks.map(c => `<tr><th>${esc(c.area)} · ${esc(c.title)}</th><td><span class="${c.status}">${esc(c.value || "—")}</span><br><span class="meta">${esc(c.advice)}</span></td></tr>`).join("")}</table>`
+      : `<p class="meta">Aucun bilan lancé : page Bilan de santé → Lancer le bilan, puis régénère ce rapport.</p>`}</section>
+    <section><h2>Stockage et batterie</h2><table>
+      ${row("SSD", d.total ? `${nf(d.free / 1e9)} Go libres sur ${nf(d.total / 1e9)} Go` : "—")}
+      ${row("Batterie", b.health_pct != null ? `${nf(b.health_pct, 1)} % de la capacité d'origine (${b.full_mah} / ${b.design_mah} mAh) · ${b.cycles} cycles sur ${b.cycles_design || 1000}` : "—")}
+      ${row("Projection 80 %", p.date_80 ? esc(new Date(p.date_80).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })) : `en attente (${p.days_of_data || 0} j de relevés, 14 j nécessaires)`)}</table></section>
+    <section><h2>Suivi sur 7 et 30 jours</h2><table>
+      ${row("Température CPU maximale", `${s7.cpu_t_max != null ? nf(s7.cpu_t_max) + " °C (7 j)" : "—"} · ${s30.cpu_t_max != null ? nf(s30.cpu_t_max) + " °C (30 j)" : "—"}`)}
+      ${row("Swap maximal (7 j)", s7.swap_max_gb != null ? nf(s7.swap_max_gb, 2) + " Go" : "—")}
+      ${row("Espace libre minimal (7 j)", s7.disk_free_min_gb != null ? nf(s7.disk_free_min_gb) + " Go" : "—")}
+      ${row("Couverture", esc(hrs(s30.minutes)))}</table></section>
+    <section><h2>Incidents (30 jours)</h2><table>
+      ${row("Redémarrages imprévus", String((r.diag.unexpected || []).length) + ((r.diag.unexpected || []).length ? " : " + r.diag.unexpected.map(u => esc(fdt(u.ts))).join(", ") : ""))}
+      ${row("Paniques du noyau", String(r.diag.count.panic || 0))}${row("Plantages d'applis", String(r.diag.count.crash || 0))}
+      ${row("Mémoire saturée", String(r.diag.count.memory || 0))}
+      ${row("Coupures réseau", r.outages.length ? r.outages.slice(0, 8).map(o => `${esc(fdt(o.start))} (${esc(fdur(o.seconds))}, ${esc(o.kind)})`).join("<br>") : "aucune")}
+      ${row("Processus signalés par macOS", r.diag.hogs.length ? r.diag.hogs.map(h => `${esc(h.name)} : ${esc(h.label.toLowerCase())} (${h.count}×)`).join("<br>") : "aucun")}
+      ${row("Plus gourmands en énergie (7 j)", r.energy.items.length ? r.energy.items.map(i => `${esc(i.name)} (${nf(i.avg_power, 1)})`).join(", ") : "pas encore de relevés")}</table></section>
+    <section><h2>Interventions réalisées par Auspex (30 jours)</h2>${(r.actions || []).length ? `<table>${r.actions.slice(0, 25).map(a => `<tr><th>${esc(fdt(a.ts))}</th><td>${esc(a.what)} : ${esc(a.detail)}${a.ok ? "" : " (échec)"}</td></tr>`).join("")}</table>` : `<p class="meta">Aucune.</p>`}</section>
+    <div class="sign"><div>Intervenant</div><div>Observations</div></div>`;
+  $("#report").innerHTML = html;
+  document.body.classList.add("printing");
+  const done = () => document.body.classList.remove("printing");
+  if (IN_APP) { window.webkit.messageHandlers.auspex.postMessage("pdf"); setTimeout(done, 4000); }
+  else { addEventListener("afterprint", done, { once: true }); window.print(); }
+}
+$("#ck-report").addEventListener("click", makeReport);
+// réponse de l'app après l'enregistrement du PDF
+window.auspexPdfDone = (ok, name) => { document.body.classList.remove("printing"); toast(ok ? `Rapport enregistré dans Documents : ${esc(name)}` : "Le rapport n'a pas pu être enregistré.", ok ? "ok" : "err", 9000); };
+
+// ---------------------------------------------------------------- doublons et fichiers oubliés
+let dpTimer = null, dpData = null;
+async function loadDupes() {
+  let st; try { st = await getJSON("/api/dupes"); } catch (e) { return; }
+  dpData = st;
+  $("#dp-prog").hidden = !st.running; $("#dp-scan").disabled = st.running;
+  if (st.running) { $("#dp-bar").style.width = (100 * st.progress) + "%"; $("#dp-step").textContent = st.phase; clearTimeout(dpTimer); dpTimer = setTimeout(loadDupes, 700); return; }
+  if (!st.done) { $("#dp-out").innerHTML = ""; return; }
+  const g = st.groups || [], o = st.old || [];
+  $("#dp-out").innerHTML = `<p class="hint">${st.scanned} fichiers de plus de 1 Mo examinés en ${nf(st.elapsed, 1)} s${st.partial ? " (analyse arrêtée au bout de 2 min : relance-la pour la suite)" : ""}.</p>`
+    + `<h3 class="sub">Doublons ${g.length ? `· ${fmtBytes(st.waste)} récupérables` : ""}</h3>`
+    + (g.length ? g.map(x => `<div class="dp-group"><div>${esc(x.files[0].name)} · ${fmtBytes(x.size)} × ${x.files.length}</div>
+        ${x.files.map(f => `<label class="dp-file"><input type="checkbox" data-dp="${f.id}" data-g="${x.id}" ${f.keep ? "" : "checked"}>
+          <small>${esc(f.path)}</small>${f.keep ? `<span class="keep">à garder</span>` : `<span class="hint" style="margin:0">${esc(fdt(f.mtime, { day: "numeric", month: "short", year: "numeric" }))}</span>`}</label>`).join("")}</div>`).join("")
+      : `<p class="empty">Aucun doublon.</p>`)
+    + `<h3 class="sub">Gros fichiers oubliés (plus de 100 Mo, ni ouverts ni modifiés depuis 6 mois)</h3>`
+    + (o.length ? o.map(f => `<label class="dp-file"><input type="checkbox" data-dp="${f.id}"><small>${esc(f.path)}</small>
+        <span class="hint" style="margin:0">${fmtBytes(f.size)} · ${esc(fdt(f.last_use, { month: "short", year: "numeric" }))}</span></label>`).join("")
+      : `<p class="empty">Aucun.</p>`)
+    + ((g.length || o.length) ? `<div class="dp-foot"><span class="hint" id="dp-sum"></span><button class="primary" id="dp-trash">Mettre à la Corbeille</button></div>` : "");
+  const sum = () => { const ids = $$("[data-dp]:checked").map(c => c.dataset.dp); const all = [...g.flatMap(x => x.files.map(f => ({ id: f.id, size: x.size }))), ...o.map(f => ({ id: f.id, size: f.size }))];
+    const tot = all.filter(a => ids.includes(a.id)).reduce((t, a) => t + a.size, 0); if ($("#dp-sum")) $("#dp-sum").textContent = `${ids.length} fichier(s) · ${fmtBytes(tot)}`; return { ids, tot }; };
+  $$("[data-dp]").forEach(c => c.addEventListener("change", sum)); sum();
+  const btn = $("#dp-trash");
+  if (btn) btn.addEventListener("click", async () => {
+    const { ids, tot } = sum(); if (!ids.length) return;
+    for (const x of g) { const sel = $$(`[data-g="${x.id}"]:checked`).length; if (sel >= x.files.length) { toast(`Garde au moins une copie de « ${esc(x.files[0].name)} ».`, "err"); return; } }
+    const ok = await modal(`Mettre ${ids.length} fichier(s) à la Corbeille ?`,
+      `<p><b>${fmtBytes(tot)}</b> partent dans la Corbeille. Tu peux tout récupérer (clic droit → Remettre) tant qu'elle n'est pas vidée.</p>`,
+      [{ label: "Annuler", value: false }, { label: "Mettre à la Corbeille", value: true, cls: "danger" }]);
+    if (!ok) return;
+    try { const r = await post("/api/dupes/trash", { ids, confirm: "CORBEILLE" }); toast(esc(r.msg), r.ok ? "ok" : "err", 8000); loadDupes(); } catch (e) { /* signalé */ }
+  });
+}
+$("#dp-scan").addEventListener("click", async () => { try { await post("/api/dupes/scan", {}); } catch (e) { return; } $("#dp-prog").hidden = false; setTimeout(loadDupes, 300); });
+
+// ================================================================ Auspex 3.1 : batterie et fluidité, réglages, raccourcis
+let boostInfo = null;
+async function loadBoostInfo() { try { boostInfo = await getJSON("/api/boost"); } catch (e) { boostInfo = null; } return boostInfo; }
+function fluidity(p) { return p == null ? ["—", ""] : p < 50 ? ["Fluide", "teal"] : p < 75 ? ["Chargée", "amber"] : ["Saturée", "red"]; }
+loadBoostInfo();
+
+async function openBoost() {
+  const info = await loadBoostInfo();
+  if (!info) { toast("Serveur injoignable.", "err"); return; }
+  const lp = info.lowpower || {}, b = info.battery || {};
+  const cand = info.candidates || [];
+  const html = `
+    <p>Ce qui rend vraiment de la fluidité avec 8 Go : <b>fermer les applis lourdes qu'on n'utilise pas</b>. Leur mémoire est rendue tout de suite.
+      La purge, elle, ne vide que le cache disque : gain visible mais temporaire.</p>
+    <h3 class="sub">Applis lourdes en arrière-plan</h3>
+    ${cand.length ? `<div class="bo-list">${cand.map(c => `<label class="bo-app"><input type="checkbox" data-bo="${c.pid}">
+        <span>${esc(c.name)}<small>${c.idle ? "au repos" : `${nf(c.cpu, 1)} % de processeur : elle travaille peut-être`}</small></span>
+        <b>${fmtBytes(c.rss)}</b></label>`).join("")}</div>
+        <p class="hint">Rien n'est coché d'office. L'appli se ferme normalement : elle peut demander d'enregistrer.</p>`
+      : `<p class="empty">Aucune appli de plus de 300 Mo en arrière-plan : rien à fermer.</p>`}
+    <label class="bo-app" style="grid-template-columns:22px 1fr"><input type="checkbox" id="bo-purge"><span>Vider aussi le cache disque (purge)<small>Demande ton mot de passe dans une fenêtre de macOS.</small></span></label>
+    <div id="bo-out"></div>
+    <h3 class="sub">Batterie</h3>
+    <div class="set-row" style="border-top:0"><span>Économie d'énergie sur batterie<small>Processeur un peu bridé, autonomie plus longue.</small></span>
+      <label class="switch"><input type="checkbox" id="bo-lp-b" ${lp.battery ? "checked" : ""}><i></i></label></div>
+    <div class="set-row"><span>Économie d'énergie sur secteur</span>
+      <label class="switch"><input type="checkbox" id="bo-lp-c" ${lp.ac ? "checked" : ""}><i></i></label></div>
+    <div class="set-row"><span>Limite de charge<small>${info.charge_limit == null ? "Réglage non lisible sur ce Mac."
+        : info.charge_limit < 100 ? `La batterie s'arrête à ${info.charge_limit} % (elle monte parfois à 100 % pour se recalibrer) : c'est le meilleur réglage pour sa durée de vie.`
+        : "Aucune : la batterie se charge à 100 %. Une limite à 80 % la ménage si le Mac reste souvent branché."}</small></span>
+      <button class="ghost small" id="bo-limit">Réglages Batterie</button></div>
+    ${b.health_pct != null ? `<p class="hint">Santé ${nf(b.health_pct, 1)} % · ${b.cycles} cycles sur ${b.cycles_design || 1000}.</p>` : ""}`;
+  const go = modal("Batterie et fluidité", html, [{ label: "Fermer", value: null }, { label: "Libérer la mémoire", value: "go", cls: "primary" }]);
+  $("#bo-limit").addEventListener("click", () => post("/api/open-settings", { pane: "battery" }));
+  for (const [id, scope] of [["#bo-lp-b", "battery"], ["#bo-lp-c", "ac"]]) {
+    $(id).addEventListener("change", async e => {
+      const want = e.target.checked;
+      try { const r = await post("/api/lowpower", { scope, on: want }); toast(esc(r.msg), r.ok ? "ok" : "err");
+        if (!r.ok) e.target.checked = !want; else loadBoostInfo().then(() => last && Auspex.update(last)); }
+      catch (err) { e.target.checked = !want; }
+    });
+  }
+  const pids = () => $$("[data-bo]:checked").map(c => +c.dataset.bo);
+  if (await go !== "go") return;
+  const sel = pids(), purge = !!($("#bo-purge") && $("#bo-purge").checked);
+  if (!sel.length && !purge) { toast("Coche au moins une appli ou la purge.", "err"); return; }
+  toast("Libération en cours…", "ok", 3000);
+  let r; try { r = await post("/api/boost", { pids: sel, purge, confirm: "FLUIDE" }); } catch (e) { return; }
+  if (!r.ok) { toast(esc(r.msg), "err"); return; }
+  const gain = Math.max(0, r.freed);
+  modal("Résultat", `<div class="bo-res">
+      <div>Mémoire libre en plus<b>${fmtBytes(gain)}</b></div>
+      <div>Pression avant<b>${nf(r.pressure_before)} %</b></div>
+      <div>Pression après<b>${nf(r.pressure_after)} %</b></div></div>
+      <p>${r.closed.length ? `Fermée(s) : ${r.closed.map(esc).join(", ")}.` : "Aucune appli fermée."}
+      ${r.refused.length ? ` ${r.refused.length} refusée(s) (déjà fermée ou protégée).` : ""}
+      ${r.purged === true ? " Cache disque vidé." : typeof r.purged === "string" ? " Purge : " + esc(r.purged) : ""}</p>
+      <p class="hint">La pression mémoire de macOS se met à jour en quelques secondes : regarde le widget Fluidité de l'accueil.</p>`,
+    [{ label: "OK", value: true, cls: "primary" }]);
+}
+
+// ---------------------------------------------------------------- réglages
+const TH_LABELS = { cpu_temp: ["Température processeur", "°C"], gpu_temp: ["Température GPU", "°C"], ssd_temp: ["Température SSD", "°C"],
+  disk_used_pct: ["SSD rempli", "%"], swap_gb: ["Swap", "Go"], inet_ms: ["Latence Internet", "ms"], net_loss_pct: ["Pertes Internet", "%"] };
+let setSrv = null, setDraft = null;
+function saveLook() { localStorage.setItem("auspex-look", JSON.stringify(LOOK)); applyLook(); readColors(); dirty = true; if (typeof kick === "function") kick(); }
+function markSeg(seg, v) { $$("button", seg).forEach(b => b.classList.toggle("on", b.dataset.v === String(v))); }
+$("#set-accent").innerHTML = Object.entries(ACCENTS).map(([k, [l, d]]) =>
+  `<button data-ac="${k}" title="${k[0].toUpperCase() + k.slice(1)}" aria-label="Accent ${k}" style="--c:${l}"></button>`).join("");
+$("#set-accent").insertAdjacentHTML("beforeend", `<label class="sw-custom" title="Couleur personnalisée"><input type="color" id="set-accent-custom" aria-label="Couleur d'accent personnalisée"></label>`);
+$$("#set-accent button").forEach(b => b.addEventListener("click", () => { LOOK.accent = b.dataset.ac; saveLook(); paintLook(); }));
+$("#set-accent-custom").addEventListener("input", e => { LOOK.accent = "custom"; LOOK.accentHex = e.target.value.toUpperCase(); saveLook(); paintLook(); });
+
+// ---------------------------------------------------------------- thèmes partageables (fichier .json)
+function themeFile(name) {
+  const look = { ...LOOK }; delete look.lang;   // la langue reste un choix personnel
+  return JSON.stringify({ auspex_theme: 1, name, look }, null, 2);
+}
+$("#theme-export").addEventListener("click", async () => {
+  const name = (($("#theme-name").value || "").trim().replace(/[^\p{L}\p{N} _.-]/gu, "").slice(0, 40)) || "Mon thème Auspex";
+  const json = themeFile(name);
+  if (IN_APP) {
+    const ok = await appPrefs("exportTheme", json, name);
+    if (ok) toast("Thème enregistré.");
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); link.download = name + ".json";
+  document.body.appendChild(link); link.click(); link.parentNode.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+function importTheme(text) {
+  let o; try { o = JSON.parse(text); } catch (e) { toast("Ce fichier n'est pas un thème Auspex lisible.", "err"); return; }
+  if (!o || o.auspex_theme !== 1 || typeof o.look !== "object") { toast("Ce fichier n'est pas un thème Auspex.", "err"); return; }
+  const lang = LOOK.lang;
+  LOOK = { ...cleanLook(o.look), lang };
+  saveLook(); paintLook(); appPrefs("set", "theme", LOOK.theme); appPrefs("set", "zoom", +LOOK.zoom);
+  toast(`Thème « ${esc(String(o.name || "sans nom").slice(0, 40))} » appliqué.`);
+}
+$("#theme-import").addEventListener("click", async () => {
+  if (IN_APP) { const text = await appPrefs("importTheme"); if (typeof text === "string") importTheme(text); return; }
+  $("#theme-file").click();
+});
+$("#theme-file").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  if (f.size > 65536) { toast("Fichier trop gros pour un thème.", "err"); return; }
+  importTheme(await f.text());
+});
+function paintLook() {
+  $$("[data-pref]").forEach(el => {
+    const k = el.dataset.pref;
+    if (el.classList.contains("seg")) markSeg(el, LOOK[k]); else el.checked = !!LOOK[k];
+  });
+  $$("#set-accent button").forEach(b => b.classList.toggle("on", b.dataset.ac === LOOK.accent));
+  $(".sw-custom").classList.toggle("on", LOOK.accent === "custom"); $("#set-accent-custom").value = LOOK.accentHex.toLowerCase();
+  $(".sw-custom").style.setProperty("--c", LOOK.accentHex);
+}
+$$(".seg[data-pref]").forEach(seg => $$("button", seg).forEach(b => b.addEventListener("click", () => {
+  LOOK[seg.dataset.pref] = b.dataset.v; saveLook(); paintLook();
+  if (seg.dataset.pref === "theme") appPrefs("set", "theme", b.dataset.v);
+  if (seg.dataset.pref === "zoom") appPrefs("set", "zoom", +b.dataset.v);
+  if (seg.dataset.pref === "lang") { appPrefs("set", "lang", b.dataset.v); setTimeout(() => location.reload(), 300); }
+})));
+$$("input[data-pref]").forEach(i => i.addEventListener("change", () => { LOOK[i.dataset.pref] = i.checked; saveLook(); }));
+
+async function loadSettings() {
+  paintLook();
+  try { setSrv = await getJSON("/api/settings"); } catch (e) { return; }
+  setDraft = JSON.parse(JSON.stringify(setSrv.values));
+  $("#set-ver").textContent = `Auspex ${setSrv.version} · réglages de l'apparence gardés sur ce Mac, les autres dans ~/Library/Application Support/Auspex.`;
+  paintSrv();
+  const st = await appPrefs("get");
+  if (st) $$("[data-app-pref]").forEach(i => { i.checked = !!st[i.dataset.appPref]; });
+}
+function paintSrv() {
+  $$(".seg[data-srv]").forEach(seg => markSeg(seg, setDraft[seg.dataset.srv]));
+  $("#set-th").innerHTML = `<div class="th-row th-head"><span></span><span>attention</span><span>critique</span></div>` +
+    Object.entries(TH_LABELS).map(([k, [lab, u]]) => { const v = setDraft.thresholds[k] || ["", ""];
+      return `<div class="th-row"><span>${esc(lab)} (${u})</span>
+        <input type="number" step="any" class="warn" data-th="${k}" data-i="0" value="${v[0]}" aria-label="${esc(lab)} attention">
+        <input type="number" step="any" class="crit" data-th="${k}" data-i="1" value="${v[1]}" aria-label="${esc(lab)} critique"></div>`; }).join("");
+  $$("[data-th]").forEach(i => i.addEventListener("input", () => {
+    const v = parseFloat(i.value.replace(",", "."));
+    if (!isNaN(v)) { setDraft.thresholds[i.dataset.th][+i.dataset.i] = v; srvChanged(); }
+  }));
+  srvChanged();
+}
+function srvChanged() { $("#set-bar").hidden = !setSrv || JSON.stringify(setDraft) === JSON.stringify(setSrv.values); }
+$$(".seg[data-srv]").forEach(seg => $$("button", seg).forEach(b => b.addEventListener("click", () => {
+  const k = seg.dataset.srv; setDraft[k] = /^\d+$/.test(b.dataset.v) ? +b.dataset.v : b.dataset.v; markSeg(seg, setDraft[k]); srvChanged();
+})));
+$("#set-cancel").addEventListener("click", () => { setDraft = JSON.parse(JSON.stringify(setSrv.values)); paintSrv(); });
+$("#set-save").addEventListener("click", async () => {
+  for (const [k, [lab]] of Object.entries(TH_LABELS)) {
+    const [a, b] = setDraft.thresholds[k] || [], [lo, hi] = setSrv.bounds[k];
+    if (!(a >= lo && b <= hi && a < b)) { toast(`${esc(lab)} : seuils entre ${lo} et ${hi}, « attention » plus bas que « critique ».`, "err", 7000); return; }
+  }
+  let r; try { r = await post("/api/settings", { values: setDraft, restart: setSrv.app_mode }); } catch (e) { return; }
+  $("#set-bar").hidden = true;
+  toast(r.restarting ? "Réglages enregistrés. Les mesures redémarrent…" : "Réglages enregistrés : ils s'appliqueront au prochain lancement d'Auspex.", "ok", 6000);
+  if (r.restarting) setTimeout(() => location.reload(), 3500); else loadSettings();
+});
+$$("[data-app-pref]").forEach(i => i.addEventListener("change", async () => {
+  const st = await appPrefs("set", i.dataset.appPref, i.checked);
+  if (st) i.checked = !!st[i.dataset.appPref];   // Touch ID refusé : l'interrupteur revient
+}));
+$("#set-reset").addEventListener("click", async () => {
+  const ok = await modal("Tout réinitialiser ?", "<p>Apparence, rafraîchissement, historique, seuils d'alerte et bilan automatique reviennent aux valeurs d'origine. L'historique déjà enregistré et tes fichiers ne sont pas touchés.</p>",
+    [{ label: "Annuler", value: false }, { label: "Réinitialiser", value: true, cls: "danger" }]);
+  if (!ok) return;
+  try { await post("/api/settings", { reset: true, restart: setSrv && setSrv.app_mode }); } catch (e) { return; }
+  localStorage.removeItem("auspex-look"); LOOK = { ...LOOK_DEFAULT }; applyLook(); appPrefs("set", "theme", "auto"); appPrefs("set", "zoom", 1);
+  toast("Réglages d'origine rétablis.", "ok"); setTimeout(() => location.reload(), 3500);
+});
+
+$("#set-update").addEventListener("click", () => appPrefs("checkUpdate"));
+if (IN_APP) appPrefs("get").then(st => { if (st && st.version) $("#set-appver").textContent = st.version; });
+
+// ---------------------------------------------------------------- raccourcis clavier
+const KEY_VIEWS = ["overview", "memory", "storage", "network", "energy", "power", "history", "diag", "checkup"];
+$("#set-keys").innerHTML = KEY_VIEWS.map((v, i) => `<kbd>⌘${i + 1}</kbd><span>${esc(TITLES[v])}</span>`).join("")
+  + `<kbd>⌘,</kbd><span>Réglages</span><kbd>⌘R</kbd><span>Recharger la page</span><kbd>Échap</kbd><span>Fermer une fenêtre de dialogue</span>`;
+document.addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+  if (/^[1-9]$/.test(e.key)) { e.preventDefault(); location.hash = KEY_VIEWS[+e.key - 1]; }
+  else if (e.key === "," && !IN_APP) { e.preventDefault(); location.hash = "settings"; }   // dans l'app : menu Auspex → Réglages
+});
+
+// ---------------------------------------------------------------- test de débit
+$("#speed-btn").addEventListener("click", async () => {
+  const b = $("#speed-btn"), out = $("#speed-val"); b.disabled = true; b.textContent = "Mesure…";
+  let fake = 0; const spin = setInterval(() => { out.textContent = nf(fake = (fake + 37) % 900); }, 60);
+  try {
+    const r = await post("/api/speedtest");
+    clearInterval(spin);
+    if (r.ok) { out.textContent = nf(r.mbps, 0); toast(`Débit : ${nf(r.mbps, 1)} Mbit/s (${nf(r.mb, 0)} Mo en ${nf(r.seconds, 1)} s, réponse en ${r.ttfb_ms} ms)`); }
+    else { out.textContent = "—"; toast(esc(r.msg), "err"); }
+  } catch (e) { clearInterval(spin); out.textContent = "—"; }
+  b.disabled = false; b.textContent = "Relancer le test";
+});
+
+// ---------------------------------------------------------------- arrêt
+if (IN_APP) $("#quit-auspex").textContent = "Quitter Auspex";
+$("#quit-auspex").addEventListener("click", async () => {
+  if (IN_APP) { window.webkit.messageHandlers.auspex.postMessage("quit"); return; }   // l'app arrête aussi le serveur
+  const ok = await modal("Arrêter Auspex ?", "<p>Le serveur et macmon s'arrêtent. Relance Auspex depuis son icône pour le rouvrir.</p>",
+    [{ label: "Annuler", value: false }, { label: "Arrêter", value: true, cls: "primary" }]);
+  if (!ok) return;
+  await post("/api/shutdown").catch(() => {});
+  es && es.close(); $("#live").className = "live bad"; $("#live span").textContent = "Auspex arrêté";
+  toast("Auspex est arrêté. Tu peux fermer cette fenêtre.");
+});
+
+// ---------------------------------------------------------------- tableau de bord modulaire (dash.js + web/widgets/)
+Auspex.start({
+  reduced: () => REDUCED, kick, colors: () => C, history: k => H[k], last: () => last,
+  chart: (canvas, series, opts) => chart(canvas, series, opts),
+  fmt: { nf, bytes: fmtBytes, rate: fmtRate, W: fmtW, min: fmtMin, GB: U.G }, esc,
+  getJSON, post, toast, modal, closeModal: () => { if (!$("#modal").hidden) $("#modal-btns .ghost, #modal-btns button")?.click(); },
+  openBoost, boostInfo: () => boostInfo, lang: LANG,
+}, $("#dash"));
+
+show(location.hash.slice(1) || "overview");

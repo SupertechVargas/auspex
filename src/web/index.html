@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auspex</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/dash.css">
+<link rel="icon" href="/icon.png">
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Sections">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5"/><path d="M9 19l4-5 3 3 4-6 3 4"/></svg>
+      <div><b>Auspex</b><small id="model">Mac</small></div>
+    </div>
+    <a href="#overview" class="nav on" data-view="overview"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zm0 7h6v-5H4zm10 0h6v-9h-6zm0-16v5h6V4z"/></svg>Vue d'ensemble</a>
+    <a href="#memory" class="nav" data-view="memory"><svg viewBox="0 0 24 24"><path d="M3 7h18v10H3zM7 7v10M11 7v10M15 7v10M3 20h2M19 20h2"/></svg>Mémoire et applis</a>
+    <a href="#storage" class="nav" data-view="storage"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Stockage</a>
+    <a href="#network" class="nav" data-view="network"><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.2"/></svg>Réseau</a>
+    <a href="#energy" class="nav" data-view="energy"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Énergie et capteurs</a>
+    <a href="#power" class="nav" data-view="power"><svg viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>Alimentation et ports</a>
+    <a href="#history" class="nav" data-view="history"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg>Historique</a>
+    <a href="#diag" class="nav" data-view="diag"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>Diagnostic</a>
+    <a href="#checkup" class="nav" data-view="checkup"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Bilan de santé</a>
+    <a href="#tools" class="nav" data-view="tools"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3 17.7 6.3 21l6.3-6.3a4 4 0 0 0 5.1-5.4l-2.5 2.5-2.6-.6-.6-2.6z"/></svg>Outils de maintenance</a>
+    <div class="side-foot">
+      <a href="#settings" class="nav" data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Réglages</a>
+      <div class="live" id="live"><i></i><span>connexion…</span></div>
+      <button class="ghost small" data-settings="logs" title="Affiche le journal CSV du jour dans le Finder (une ligne par seconde, ouvrable dans Numbers ou Excel)">Ouvrir le journal</button>
+      <button class="ghost small" id="quit-auspex" title="Arrête le serveur Auspex et macmon">Arrêter Auspex</button>
+    </div>
+  </nav>
+
+  <main>
+    <header class="top">
+      <h1 id="view-title">Vue d'ensemble</h1>
+      <div class="top-meta"><span id="uptime"></span></div>
+      <div class="alerts" id="alerts" role="status" aria-live="polite"></div>
+    </header>
+
+    <!-- ================= VUE D'ENSEMBLE ================= -->
+    <section class="view on" id="v-overview">
+      <div class="dash" id="dash"></div>
+    </section>
+
+    <!-- ================= MÉMOIRE ================= -->
+    <section class="view" id="v-memory">
+      <div class="mem-top">
+        <div class="mem-gauge">
+          <svg id="pressure-ring" viewBox="0 0 200 200" aria-label="Pression mémoire"></svg>
+          <p class="hint">La pression mémoire est l'indicateur fiable. Une RAM « pleine » est normale sur Mac : macOS s'en sert comme cache.</p>
+        </div>
+        <div class="mem-detail">
+          <div class="kv"><span>RAM utilisée</span><b><span data-k="mem_used">—</span> Go sur <span data-k="mem_total">—</span></b></div>
+          <div class="bar big"><i id="mem-bar"></i></div>
+          <div class="kv"><span>Swap (RAM débordée sur le SSD)</span><b><span data-k="swap">—</span> Go sur <span data-k="swap_total">—</span></b></div>
+          <div class="bar big"><i id="swap-bar" class="swap"></i></div>
+          <div class="kv"><span>Mémoire tenue par le GPU</span><b><span data-k="gpu_mem">—</span> Go (réservé <span data-k="gpu_alloc">—</span>)</b></div>
+          <p class="hint">Pas de VRAM séparée sur puce Apple : le GPU puise dans la même RAM.</p>
+          <canvas id="ch-mem" height="120"></canvas>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Applis ouvertes</h2>
+          <button class="ghost small" id="apps-refresh">Actualiser</button>
+        </div>
+        <p class="hint">Le seul moyen réel de libérer de la RAM : fermer ce qui en prend. « Quitter » laisse l'appli te demander d'enregistrer, comme depuis le Dock.</p>
+        <div class="apps" id="apps"><p class="empty">Chargement…</p></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Vider le cache disque (purge)</h2>
+          <button class="ghost small" id="purge-btn">Purger…</button></div>
+        <p class="hint">Rend tout de suite disponible la mémoire que macOS utilise comme cache de fichiers (<b id="purge-cache">—</b> en ce moment). Ça ne ferme rien et ne libère pas la mémoire des applis : macOS reremplit ce cache dès que tu ouvres des fichiers, et les premières ouvertures seront un peu plus lentes. Utile surtout avant un gros jeu ou un export. macOS demande ton mot de passe à chaque fois.</p>
+        <p class="hint" id="purge-result" hidden></p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Processus les plus gourmands</h2>
+          <button class="ghost small" data-settings="monitor">Ouvrir le Moniteur d'activité</button></div>
+        <div class="procs" id="procs"></div>
+      </div>
+    </section>
+
+    <!-- ================= STOCKAGE ================= -->
+    <section class="view" id="v-storage">
+      <div class="disk-top">
+        <svg id="disk-ring" viewBox="0 0 220 220" aria-label="Occupation du SSD"></svg>
+        <div class="disk-side">
+          <h2><span data-k="disk_free">—</span> Go libres sur <span data-k="disk_total">—</span> Go</h2>
+          <p class="hint">Volume de données de macOS. Le chiffre bouge en direct quand tu libères de la place.</p>
+          <div class="kv"><span>Lecture</span><b data-k="disk_r">—</b></div>
+          <div class="kv"><span>Écriture</span><b data-k="disk_w">—</b></div>
+          <div class="kv"><span>Santé du SSD</span><b id="smart-short">—</b></div>
+          <div class="row-btns">
+            <button class="primary" id="scan-btn">Analyser le stockage</button>
+            <button class="ghost" data-settings="storage">Réglages Stockage de macOS</button>
+          </div>
+          <div class="scan-prog" id="scan-prog" hidden><div class="bar"><i id="scan-bar"></i></div><span id="scan-step"></span></div>
+        </div>
+      </div>
+
+      <div id="cats"></div>
+
+      <div class="panel" id="dupes">
+        <div class="panel-head"><h2>Doublons et fichiers oubliés</h2>
+          <button class="ghost small" id="dp-scan">Chercher</button></div>
+        <p class="hint">Dans Bureau, Documents, Téléchargements, Films, Musique et Images. Deux fichiers ne sont « doublons » que s'ils sont identiques octet pour octet. Une copie de chaque fichier est toujours gardée (la plus ancienne est cochée « à garder »). Les fichiers iCloud non téléchargés ne sont pas touchés.</p>
+        <div class="scan-prog" id="dp-prog" hidden><div class="bar"><i id="dp-bar"></i></div><span id="dp-step"></span></div>
+        <div id="dp-out"></div>
+      </div>
+
+      <div class="panel trash-panel">
+        <div>
+          <h2>Corbeille</h2>
+          <p class="hint">Ce qu'Auspex jette arrive ici : rien n'est perdu tant qu'elle n'est pas vidée (clic droit → Remettre dans le Finder). La place ne se libère vraiment qu'au vidage.</p>
+        </div>
+        <button class="danger" id="empty-trash">Vider la Corbeille…</button>
+      </div>
+
+      <div class="selbar" id="selbar" hidden>
+        <span id="sel-text"></span>
+        <button class="ghost small" id="sel-clear">Tout désélectionner</button>
+        <button class="primary" id="sel-trash">Mettre à la Corbeille</button>
+      </div>
+    </section>
+
+    <!-- ================= RÉSEAU ================= -->
+    <section class="view" id="v-network">
+      <div class="panel">
+        <svg id="netchain" class="netchain" viewBox="0 0 760 150" role="img" aria-label="Chaîne réseau Mac, box, Internet"></svg>
+        <p class="diag" id="net-diag">—</p>
+      </div>
+      <div class="charts2">
+        <figure class="chart-card">
+          <figcaption>Latence <span class="legend"><i class="c-gw"></i>Box <i class="c-inet"></i>Internet</span></figcaption>
+          <canvas id="ch-lat" height="160"></canvas>
+          <div class="kvs">
+            <div class="kv"><span>Box</span><b><span data-k="gw_ms">—</span> ms · pertes <span data-k="gw_loss">—</span> %</b></div>
+            <div class="kv"><span>Internet</span><b><span data-k="inet_ms">—</span> ms · pertes <span data-k="inet_loss">—</span> % · gigue <span data-k="inet_jit">—</span> ms</b></div>
+          </div>
+        </figure>
+        <figure class="chart-card">
+          <figcaption>Débit <span class="legend"><i class="c-in"></i>Reçu <i class="c-out"></i>Envoyé</span></figcaption>
+          <canvas id="ch-net" height="160"></canvas>
+          <div class="kvs">
+            <div class="kv"><span>Reçu</span><b data-k="net_in">—</b></div>
+            <div class="kv"><span>Envoyé</span><b data-k="net_out">—</b></div>
+          </div>
+        </figure>
+      </div>
+      <div class="panel speed">
+        <div>
+          <h2>Test de débit</h2>
+          <p class="hint">Télécharge 25 Mo depuis Cloudflare pour mesurer ta vitesse réelle. Ne se lance que quand tu cliques.</p>
+        </div>
+        <div class="speed-out"><b id="speed-val">—</b><span>Mbit/s</span></div>
+        <button class="primary" id="speed-btn">Lancer le test</button>
+      </div>
+      <div class="row-btns"><button class="ghost" data-settings="network">Réglages Réseau de macOS</button></div>
+    </section>
+
+    <!-- ================= ÉNERGIE ================= -->
+    <section class="view" id="v-energy">
+      <div class="energy-grid">
+        <div class="panel">
+          <h2>Consommation de la puce</h2>
+          <div class="power-bars" id="power-bars"></div>
+          <p class="hint" id="power-note"></p>
+          <canvas id="ch-pow" height="130"></canvas>
+        </div>
+        <div class="panel">
+          <h2>Batterie</h2>
+          <div class="battery"><div class="cell"><i id="batt-fill"></i></div><b id="batt-pct">—</b></div>
+          <p id="batt-state" class="hint">—</p>
+          <div class="kv"><span>Entrée du Mac (câble)</span><b><span data-k="dc_in">—</span> W</b></div>
+          <div class="kv"><span>Machine</span><b><span data-k="sys_w">—</span> W</b></div>
+          <div class="row-btns"><button class="ghost small" data-settings="battery">Réglages Batterie</button></div>
+        </div>
+        <div class="panel">
+          <h2>Ventilateur</h2>
+          <div class="fans" id="fans"></div>
+        </div>
+        <div class="panel">
+          <h2>SSD (SMART)</h2>
+          <div id="smart"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ALIMENTATION ET PORTS ================= -->
+    <section class="view" id="v-power">
+      <div class="panel">
+        <div class="panel-head"><h2>D'où vient l'énergie, où elle va</h2><span class="hint" id="flow-state" style="margin:0"></span></div>
+        <svg id="powerflow" class="powerflow" viewBox="0 0 760 230" role="img" aria-label="Flux d'énergie : chargeur, Mac, machine, batterie"></svg>
+        <canvas id="ch-flow" height="120"></canvas>
+        <p class="hint">Mesures toutes les secondes. « Entrée » : ce que le Mac tire du chargeur. « Machine » : écran, puce, SSD, Wi-Fi… La différence part dans la batterie (ou en sort quand tu es débranché). Ces watts sont mesurés côté câble, après le chargeur : un wattmètre ou une batterie externe branchés avant le chargeur affichent plus, à cause des pertes du chargeur (estimées ici à 13 %).</p>
+      </div>
+      <div class="energy-grid">
+        <div class="panel">
+          <h2>Santé de la batterie</h2>
+          <div class="health"><svg id="health-ring" viewBox="0 0 200 200" aria-label="Santé de la batterie"></svg>
+            <div>
+              <div class="kv"><span>Capacité réelle</span><b id="bh-cap">—</b></div>
+              <div class="kv"><span>Cycles</span><b id="bh-cyc">—</b></div>
+              <div class="kv"><span>Tension</span><b id="bh-v">—</b></div>
+              <div class="kv"><span>Courant</span><b id="bh-a">—</b></div>
+              <div class="kv"><span>Temps restant</span><b id="bh-t">—</b></div>
+            </div></div>
+          <p class="hint" id="bh-note"></p>
+        </div>
+        <div class="panel">
+          <h2>Chargeur</h2>
+          <div id="adapter"><p class="empty">—</p></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Ports</h2><span class="hint" style="margin:0">mis à jour toutes les 3 s</span></div>
+        <div class="ports" id="ports"></div>
+        <h3 class="sub">Appareils USB branchés</h3>
+        <div id="usb"><p class="empty">—</p></div>
+      </div>
+    </section>
+
+    <!-- ================= OUTILS ================= -->
+    <section class="view" id="v-history">
+      <div class="panel hist-bar">
+        <div class="seg" role="tablist" aria-label="Période">
+          <button data-days="1" role="tab">24 h</button><button data-days="7" class="on" role="tab">7 jours</button><button data-days="30" role="tab">30 jours</button>
+        </div>
+        <span class="hint" id="hist-since"></span>
+        <button class="ghost small" id="hist-export">Exporter en CSV</button>
+      </div>
+      <div class="hist-grid">
+        <div class="panel"><h2>Températures</h2><p class="hint legend"><i class="lg cobalt"></i>processeur (moyenne) <i class="lg red"></i>pointes <i class="lg gpu"></i>GPU</p><canvas class="hc" id="hc-temp" height="170"></canvas></div>
+        <div class="panel"><h2>Mémoire</h2><p class="hint legend"><i class="lg cobalt"></i>pression (%) <i class="lg amber"></i>swap (Go ×10)</p><canvas class="hc" id="hc-mem" height="170"></canvas></div>
+        <div class="panel"><h2>Consommation</h2><p class="hint legend"><i class="lg teal"></i>machine (W) <i class="lg amber"></i>entrée câble (W)</p><canvas class="hc" id="hc-power" height="170"></canvas></div>
+        <div class="panel"><h2>Batterie</h2><p class="hint legend"><i class="lg teal"></i>charge (%)</p><canvas class="hc" id="hc-batt" height="170"></canvas></div>
+        <div class="panel"><h2>Internet</h2><p class="hint legend"><i class="lg cobalt"></i>latence (ms) <i class="lg red"></i>pertes (%)</p><canvas class="hc" id="hc-net" height="170"></canvas></div>
+        <div class="panel"><h2>Stockage</h2><p class="hint legend"><i class="lg cobalt"></i>espace libre (Go)</p><canvas class="hc" id="hc-disk" height="170"></canvas></div>
+      </div>
+      <div class="panel" id="wear">
+        <h2>Usure de la batterie</h2>
+        <div id="wear-body"><p class="empty">Chargement…</p></div>
+      </div>
+    </section>
+
+    <section class="view" id="v-diag">
+      <div class="diag-grid">
+        <div class="panel"><h2>Redémarrages</h2><div id="dg-boots"><p class="empty">Chargement…</p></div></div>
+        <div class="panel"><h2>Coupures réseau</h2><p class="hint">Horodatées à la seconde : utiles face à ton fournisseur. « Box » = le Mac ne joint plus la box ; « Internet » = la box répond mais Internet non.</p><div id="dg-out"></div></div>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Ce qui consomme l'énergie</h2>
+          <div class="seg small" id="dg-eseg"><button data-h="24" class="on">24 h</button><button data-h="168">7 jours</button></div></div>
+        <p class="hint">Relevé toutes les 2 minutes par Auspex (colonne « Énergie » du Moniteur d'activité), moyenne sur la période. Un processus qui reste en tête fait chauffer le Mac et vide la batterie.</p>
+        <div id="dg-energy"></div>
+        <h3 class="sub">Signalés par macOS (30 jours)</h3>
+        <p class="hint">macOS écrit un rapport quand un processus monopolise le processeur ou écrit énormément sur le SSD.</p>
+        <div id="dg-hogs"></div>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Plantages et incidents (30 jours)</h2><div class="seg small" id="dg-filter"></div></div>
+        <div id="dg-reps"></div></div>
+    </section>
+
+    <section class="view" id="v-checkup">
+      <div class="panel ck-hero">
+        <svg id="ck-ring" viewBox="0 0 220 220" aria-label="Note de santé"></svg>
+        <div class="ck-side">
+          <h2 id="ck-grade">Pas encore de bilan</h2>
+          <p class="hint" id="ck-when">Le bilan lit l'état du Mac, analyse le stockage et vérifie le SSD (environ 30 secondes). Il ne modifie rien.</p>
+          <div class="row-btns">
+            <button class="primary" id="ck-run">Lancer le bilan</button>
+            <button class="ghost" id="ck-report">Rapport de maintenance (PDF)</button>
+          </div>
+          <div class="scan-prog" id="ck-prog" hidden><div class="bar"><i id="ck-bar"></i></div><span id="ck-step"></span></div>
+        </div>
+      </div>
+      <div class="panel"><h2>Détail</h2><div id="ck-list"><p class="empty">Lance un bilan pour voir chaque point.</p></div></div>
+      <div class="panel"><h2>Ce qu'Auspex a fait (30 jours)</h2><div id="ck-actions"><p class="empty">Aucune action enregistrée.</p></div></div>
+    </section>
+
+    <section class="view" id="v-settings">
+      <div class="set-grid">
+        <div class="panel set">
+          <h2>Apparence</h2>
+          <div class="set-row"><span>Langue<small>La page se recharge pour changer de langue.</small></span><div class="seg" data-pref="lang"><button data-v="auto">Auto</button><button data-v="fr">Français</button><button data-v="en">English</button></div></div>
+          <div class="set-row"><span>Thème</span><div class="seg" data-pref="theme"><button data-v="auto">Auto</button><button data-v="light">Clair</button><button data-v="dark">Sombre</button></div></div>
+          <div class="set-row"><span>Couleur d'accent</span><div class="swatches" id="set-accent"></div></div>
+          <div class="set-row"><span>Densité</span><div class="seg" data-pref="density"><button data-v="comfort">Confort</button><button data-v="compact">Compacte</button></div></div>
+          <div class="set-row"><span>Taille du texte</span><div class="seg" data-pref="zoom"><button data-v="0.9">90 %</button><button data-v="1">100 %</button><button data-v="1.1">110 %</button><button data-v="1.2">120 %</button></div></div>
+          <div class="set-row"><span>Animations<small>Jauges et graphiques animés. Les couper économise un peu de batterie.</small></span><label class="switch"><input type="checkbox" data-pref="anim"><i></i></label></div>
+          <div class="set-row"><span>Contraste renforcé<small>Textes secondaires plus foncés, bordures plus nettes.</small></span><label class="switch"><input type="checkbox" data-pref="contrast"><i></i></label></div>
+          <div class="set-row" data-app><span>Barre latérale translucide<small>Laisse deviner le fond de la fenêtre.</small></span><label class="switch"><input type="checkbox" data-pref="glass"><i></i></label></div>
+          <div class="set-row"><span>Partager le thème<small>Un petit fichier .json avec ces choix d'apparence, à envoyer ou à réimporter.</small></span>
+            <div class="theme-io"><input type="text" id="theme-name" maxlength="40" placeholder="Nom du thème" aria-label="Nom du thème">
+              <button class="ghost small" id="theme-export">Exporter</button><button class="ghost small" id="theme-import">Importer</button>
+              <input type="file" id="theme-file" accept=".json,application/json" hidden></div></div>
+        </div>
+
+        <div class="panel set">
+          <h2>Mesures et historique</h2>
+          <div class="set-row"><span>Rafraîchissement<small>Plus lent = moins de processeur et de batterie.</small></span><div class="seg" data-srv="interval_ms"><button data-v="500">0,5 s</button><button data-v="1000">1 s</button><button data-v="2000">2 s</button><button data-v="5000">5 s</button></div></div>
+          <div class="set-row"><span>Serveur testé pour Internet</span><div class="seg" data-srv="internet_host"><button data-v="1.1.1.1">Cloudflare</button><button data-v="8.8.8.8">Google</button><button data-v="9.9.9.9">Quad9</button></div></div>
+          <div class="set-row"><span>Garder l'historique<small>Environ 0,5 Mo par jour.</small></span><div class="seg" data-srv="history_days"><button data-v="7">7 j</button><button data-v="30">30 j</button><button data-v="90">90 j</button></div></div>
+          <div class="set-row"><span>Journal CSV seconde par seconde<small>Environ 13 Mo par jour. Utile pour un tableur, inutile sinon.</small></span><div class="seg" data-srv="log_days"><button data-v="0">Aucun</button><button data-v="7">7 j</button><button data-v="14">14 j</button><button data-v="30">30 j</button></div></div>
+          <div class="set-row"><span>Bilan de santé automatique<small>Prévient si la note baisse de 10 points ou plus.</small></span><div class="seg" data-srv="auto_checkup_days"><button data-v="0">Jamais</button><button data-v="7">7 j</button><button data-v="14">14 j</button><button data-v="30">30 j</button></div></div>
+        </div>
+
+        <div class="panel set">
+          <h2>Alertes</h2>
+          <p class="hint">Deux seuils par mesure : attention (orange) puis critique (rouge).</p>
+          <div id="set-th"></div>
+          <div class="set-row" data-app><span>Notifications de macOS<small>Seulement si l'alerte dure, au plus une toutes les 15 min.</small></span><label class="switch"><input type="checkbox" data-app-pref="notify"><i></i></label></div>
+        </div>
+
+        <div class="panel set" data-app>
+          <h2>Sécurité et démarrage</h2>
+          <div class="set-row"><span>Verrouiller avec Touch ID<small>À l'ouverture et avant chaque action qui modifie le Mac. Le couper demande Touch ID.</small></span><label class="switch"><input type="checkbox" data-app-pref="touchid"><i></i></label></div>
+          <div class="set-row"><span>Ouvrir Auspex à la connexion</span><label class="switch"><input type="checkbox" data-app-pref="login"><i></i></label></div>
+          <div class="set-row"><span>Rechercher les mises à jour<small>Une fois par semaine sur GitHub. Rien n'est installé sans ton accord, et seule une mise à jour signée par le projet est acceptée.</small></span><label class="switch"><input type="checkbox" data-app-pref="autoupdate"><i></i></label></div>
+          <div class="set-row"><span>Version <b id="set-appver">—</b></span><button class="ghost small" id="set-update">Rechercher maintenant</button></div>
+        </div>
+
+        <div class="panel set">
+          <h2>Raccourcis clavier</h2>
+          <div class="keys" id="set-keys"></div>
+        </div>
+      </div>
+
+      <div class="selbar setbar" id="set-bar" hidden>
+        <span>Réglages modifiés : Auspex redémarre ses mesures pour les appliquer (2 s).</span>
+        <button class="ghost small" id="set-cancel">Annuler</button>
+        <button class="primary" id="set-save">Enregistrer et appliquer</button>
+      </div>
+      <div class="panel set-foot">
+        <span class="hint" id="set-ver"></span>
+        <button class="danger" id="set-reset">Tout réinitialiser…</button>
+      </div>
+    </section>
+
+    <section class="view" id="v-tools">
+      <p class="hint tools-intro">Des actions directes, chacune avec son résultat mesuré. Celles marquées d'un cadenas demandent ton mot de passe dans une fenêtre de macOS : Auspex ne le voit jamais et ne garde aucun droit ensuite.</p>
+      <div class="tools" id="tools"></div>
+
+      <div class="panel" id="uninst">
+        <div class="panel-head"><h2>Désinstaller une appli</h2>
+          <button class="ghost small" id="un-refresh">Actualiser</button></div>
+        <p class="hint">Choisis une appli : Auspex retrouve aussi ce qu'elle a laissé dans ta bibliothèque (réglages, caches, données). Tout part à la Corbeille, donc rien n'est perdu tant qu'elle n'est pas vidée. Les applis d'Apple ne sont pas proposées.</p>
+        <div class="un-grid">
+          <div class="un-apps" id="un-apps"><p class="empty">Chargement…</p></div>
+          <div class="un-detail" id="un-detail"><p class="empty">← Choisis une appli pour voir ce qu'elle occupe.</p></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Lancés automatiquement</h2>
+          <div class="row-btns" style="margin:0">
+            <button class="ghost small" id="startup-refresh">Actualiser</button>
+            <button class="ghost small" data-settings="loginitems">Réglages Ouverture</button></div></div>
+        <p class="hint">Programmes que macOS lance tout seul (à l'ouverture de session, à heure fixe…). Lecture seule : pour en couper un, utilise Réglages Système → Général → Ouverture et éléments en arrière-plan.</p>
+        <div id="startup"><p class="empty">Chargement…</p></div>
+      </div>
+
+      <details class="panel honest">
+        <summary>Et les autres « optimisations » qu'on trouve sur Internet ?</summary>
+        <p><b>Scripts de maintenance périodique</b> (<code>periodic daily</code>) : ils n'existent plus sur ton macOS, le système fait ce travail tout seul. <b>Réparer les permissions</b> : supprimé par Apple depuis 2015, le système est verrouillé en lecture seule. <b>Vider les caches</b> : c'est dans la page Stockage, avec passage par la Corbeille.</p>
+      </details>
+    </section>
+  </main>
+</div>
+
+<article id="report" aria-hidden="true"></article>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title"></h2>
+    <div id="modal-body"></div>
+    <div class="modal-btns" id="modal-btns"></div>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="/i18n.js"></script>
+<script src="/dash.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

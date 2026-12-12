@@ -1,0 +1,144 @@
+"""
+Auspex — alimentation (adaptateur, batterie) et ports USB / Thunderbolt.
+
+Sources, toutes lisibles sans droits administrateur :
+  - ioreg -c AppleSmartBattery : adaptateur (watts négociés, tension), batterie
+    (cycles, capacité réelle et d'origine, courant), profils USB-PD proposés par le chargeur ;
+  - system_profiler SPThunderboltDataType SPUSBHostDataType : prises et appareils branchés.
+La puissance instantanée (secteur, machine) vient de macmon, une fois par seconde.
+"""
+from __future__ import annotations
+
+import json
+import plistlib
+import subprocess
+import threading
+import time
+
+
+def _run(cmd: list[str], timeout=8) -> bytes:
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=timeout).stdout
+    except Exception:  # noqa: BLE001
+        return b""
+
+
+def read_battery() -> dict | None:
+    raw = _run(["/usr/sbin/ioreg", "-rw0", "-a", "-c", "AppleSmartBattery"])
+    try:
+        d = plistlib.loads(raw)[0]
+    except Exception:  # noqa: BLE001
+        return None
+    bd = d.get("BatteryData") or {}
+    ad = d.get("AdapterDetails") or {}
+    raw_ad = (d.get("AppleRawAdapterDetails") or [{}])[0] or {}
+    design = bd.get("DesignCapacity") or d.get("DesignCapacity")
+    full = d.get("AppleRawMaxCapacity") or bd.get("AppleRawMaxCapacity") or bd.get("FullChargeCapacity")
+    amps = d.get("InstantAmperage", d.get("Amperage"))
+    if isinstance(amps, int) and amps > 2**63:      # certains Mac renvoient un entier non signé
+        amps -= 2**64
+    volts = d.get("Voltage")
+    t_full = d.get("AvgTimeToFull")
+    t_empty = d.get("AvgTimeToEmpty")
+    adapter = None
+    if d.get("ExternalConnected") and ad:
+        adapter = {
+            "watts": ad.get("Watts"),
+            "volts": (ad.get("AdapterVoltage") or 0) / 1000 or None,
+            "amps": (ad.get("Current") or 0) / 1000 or None,
+            "name": ad.get("Name") or ad.get("Description"),
+            "maker": ad.get("Manufacturer"),
+            "wireless": bool(ad.get("IsWireless")),
+            "profiles": [{"v": p.get("MaxVoltage", 0) / 1000, "a": p.get("MaxCurrent", 0) / 1000}
+                         for p in raw_ad.get("UsbHvcMenu") or []],
+            "profile_used": raw_ad.get("UsbHvcHvcIndex"),
+        }
+    reason = (d.get("ChargerData") or {}).get("NotChargingReason") or 0
+    return {
+        "pct": bd.get("CurrentCapacity") if bd.get("CurrentCapacity") is not None else d.get("CurrentCapacity"),
+        "plugged": bool(d.get("ExternalConnected")),
+        "charging": bool(d.get("IsCharging")),
+        "full": bool(d.get("FullyCharged")),
+        "not_charging_reason": reason,
+        "cycles": d.get("CycleCount"),
+        "cycles_design": d.get("DesignCycleCount9C"),
+        "design_mah": design,
+        "full_mah": full,
+        "health_pct": round(100 * full / design, 1) if design and full else None,
+        "volts": volts / 1000 if volts else None,
+        "amps": amps / 1000 if isinstance(amps, int) else None,
+        "watts": round(volts * amps / 1e6, 2) if volts and isinstance(amps, int) else None,
+        "min_to_full": t_full if isinstance(t_full, int) and 0 < t_full < 65535 else None,
+        "min_to_empty": t_empty if isinstance(t_empty, int) and 0 < t_empty < 65535 else None,
+        "adapter": adapter,
+    }
+
+
+def _speed(s: str | None) -> str | None:
+    if not s:
+        return None
+    return s.replace("Up to ", "jusqu'à ").replace("Gb/s", "Gbit/s").replace("Mb/s", "Mbit/s")
+
+
+def _usb_device(it: dict) -> dict:
+    """Champs utiles d'un appareil USB, quels que soient les noms exacts de la version de macOS."""
+    out = {"name": it.get("_name"), "children": []}
+    for k, v in it.items():
+        kl = k.lower()
+        if isinstance(v, (dict, list)):
+            continue
+        if "vendor" in kl and "id" not in kl:
+            out["vendor"] = v
+        elif "speed" in kl:
+            out["speed"] = _speed(str(v))
+        elif "currentrequired" in kl.replace("_", "") or "current_required" in kl:
+            out["ma_required"] = v
+        elif "currentavailable" in kl.replace("_", "") or "current_available" in kl:
+            out["ma_available"] = v
+        elif "serial" in kl:
+            continue
+        elif kl in ("bsd_name", "media_name"):
+            out["disk"] = v
+    for ch in it.get("_items") or []:
+        out["children"].append(_usb_device(ch))
+    return out
+
+
+def read_ports() -> dict:
+    raw = _run(["/usr/sbin/system_profiler", "-json", "-detailLevel", "full",
+                "SPThunderboltDataType", "SPUSBHostDataType"], timeout=15)
+    try:
+        d = json.loads(raw or b"{}")
+    except ValueError:
+        d = {}
+    ports = []
+    for bus in d.get("SPThunderboltDataType") or []:
+        rec = bus.get("receptacle_1_tag") or {}
+        devices = [{"name": it.get("_name") or it.get("device_name_key"), "vendor": it.get("vendor_name_key"),
+                    "speed": _speed(rec.get("current_speed_key"))} for it in bus.get("_items") or []]
+        ports.append({
+            "id": rec.get("receptacle_id_key") or bus.get("_name"),
+            "kind": "Thunderbolt / USB 4",
+            "speed": _speed(rec.get("current_speed_key")),
+            "busy": rec.get("receptacle_status_key") not in (None, "receptacle_no_devices_connected"),
+            "devices": devices,
+        })
+    usb = []
+    for bus in d.get("SPUSBHostDataType") or []:
+        for it in bus.get("_items") or []:
+            usb.append(_usb_device(it))
+    ports.sort(key=lambda p: str(p["id"]))
+    return {"ports": ports, "usb": usb}
+
+
+class HwReader(threading.Thread):
+    def __init__(self, state, every=3.0):
+        super().__init__(daemon=True)
+        self.state, self.every = state, every
+
+    def run(self):
+        while True:
+            hw = {"battery": read_battery(), "ts": time.time()}
+            hw.update(read_ports())
+            self.state.set(hw=hw)
+            time.sleep(self.every)
