@@ -991,3 +991,78 @@ def toggle_agent(label: str, enable: bool) -> tuple[bool, str]:
     run("disable", f"{dom}/{label}")
     run("bootout", f"{dom}/{label}")
     return True, f"{label} désactivé : il ne se lancera plus. Tu peux le réactiver ici à tout moment."
+
+
+# ------------------------------------------------------------------ réseau par appli (comme Stats / iStat Menus)
+# « nettop -L 1 » donne les octets échangés par chaque processus depuis son lancement (0,03 s, sans droits).
+# Le débit vient de l'écart entre deux appels : la page Réseau interroge toutes les 3 s, et seulement quand elle est visible.
+_net_prev: dict = {"t": 0.0, "rows": {}}
+_net_lock = threading.Lock()
+
+
+def _nettop() -> dict[int, tuple[str, int, int]]:
+    out = subprocess.run(["/usr/bin/nettop", "-P", "-L", "1", "-n", "-x", "-J", "bytes_in,bytes_out"],
+                         capture_output=True, text=True, timeout=10).stdout
+    rows = {}
+    for ln in out.splitlines()[1:]:
+        parts = ln.split(",")
+        if len(parts) < 3:
+            continue
+        name, _, pid = parts[0].rpartition(".")
+        try:
+            rows[int(pid)] = (name, int(parts[1] or 0), int(parts[2] or 0))
+        except ValueError:
+            continue
+    return rows
+
+
+def _iface_totals() -> dict:
+    """Octets reçus / envoyés par l'interface principale depuis le démarrage (netstat, sans droits)."""
+    out = subprocess.run(["/usr/sbin/netstat", "-ibn"], capture_output=True, text=True, timeout=5).stdout
+    best = None
+    for ln in out.splitlines()[1:]:
+        p = ln.split()
+        if len(p) == 11 and p[2].startswith("<Link#") and not p[0].startswith(("lo", "gif", "stf", "anpi", "ap", "awdl", "llw", "bridge", "utun")):
+            try:
+                ib, ob = int(p[6]), int(p[9])
+            except ValueError:
+                continue
+            if best is None or ib > best["in"]:
+                best = {"iface": p[0], "in": ib, "out": ob}
+    return best or {}
+
+
+def net_details() -> dict:
+    dns = []
+    try:
+        for ln in subprocess.run(["/usr/sbin/scutil", "--dns"], capture_output=True, text=True, timeout=5).stdout.splitlines():
+            m = re.search(r"nameserver\[\d+\]\s*:\s*(\S+)", ln)
+            if m and m.group(1) not in dns:
+                dns.append(m.group(1))
+    except Exception:  # noqa: BLE001
+        pass
+    tot = _iface_totals()
+    ip = ""
+    if tot.get("iface"):
+        ip = subprocess.run(["/usr/sbin/ipconfig", "getifaddr", tot["iface"]], capture_output=True, text=True, timeout=5).stdout.strip()
+    return {"dns": dns[:3], "ip": ip, **tot}
+
+
+def net_by_app() -> dict:
+    now = time.time()
+    rows = _nettop()
+    owners = webkit_owners()
+    with _net_lock:
+        prev, dt = _net_prev["rows"], now - _net_prev["t"]
+        _net_prev.update(t=now, rows=rows)
+    agg: dict[str, dict] = {}
+    for pid, (name, bi, bo) in rows.items():
+        nm = "Auspex" if pid == os.getpid() else owners.get(pid) or name
+        a = agg.setdefault(nm, {"name": nm, "in_bps": 0.0, "out_bps": 0.0, "in": 0, "out": 0})
+        a["in"] += bi; a["out"] += bo
+        p = prev.get(pid)
+        if p and 0 < dt < 30:
+            a["in_bps"] += max(0, bi - p[1]) / dt
+            a["out_bps"] += max(0, bo - p[2]) / dt
+    apps = sorted(agg.values(), key=lambda a: -(a["in_bps"] + a["out_bps"] + (a["in"] + a["out"]) * 1e-9))
+    return {"ready": bool(prev) and 0 < dt < 30, "apps": [a for a in apps if a["in"] + a["out"] > 0][:10], **net_details()}

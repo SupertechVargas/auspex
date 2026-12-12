@@ -894,6 +894,8 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json({"day": h.app_mem_top(24) if h else {"samples": 0, "items": []},
                             "week": h.app_mem_top(24 * 7) if h else {"samples": 0, "items": []},
                             "writes": h.writes(30) if h else []})
+            elif path == "/api/netapps":
+                self._json(actions.net_by_app())
             elif path == "/api/login-items":
                 self._json(actions.login_items())
             elif path == "/api/tabs":

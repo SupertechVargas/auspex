@@ -944,6 +944,7 @@ function show(v) {
   $("#selbar").hidden = !(v === "storage" && sel.size);
   if (typeof kick === "function") kick();
   if (v === "memory") { loadApps(); loadVm(); loadAppMem(); }
+  if (v === "network") loadNetApps();
   if (v === "tools") { loadStartup(); loadUnApps(); }
   if (v === "history") loadHistory();
   if (v === "diag") loadDiag();
@@ -1045,6 +1046,7 @@ function render() {
   if (view === "energy") { renderFans(s.fans); renderSmart(sm, s.status.smart); renderSynChip(s); }
   renderPower(s); renderInv(s);
   if (view === "storage") renderSynDisk(s);
+  if (view === "energy") renderCores(s);
   if (["power", "storage", "network"].includes(view)) renderPlugged(s); if (view === "memory") { renderVerdict(); renderViz(); }
   // alertes
   const al = $("#alerts"), sig = JSON.stringify(s.alerts.map(a => a.msg));
@@ -1965,7 +1967,7 @@ show(location.hash.slice(1) || "overview");
 // Un bouton dans le titre d'un bloc repliable ne doit pas le replier.
 $$("details.fold > summary button").forEach(b => b.addEventListener("click", e => e.preventDefault()));
 
-let tabsList = [];
+var tabsList = [];
 async function loadTabs() {
   const btn = $("#tabs-load");
   btn.disabled = true; btn.txt = T("Lecture…", "Reading…");
@@ -2004,7 +2006,7 @@ function renderTabs() {
 }
 $("#tabs-load").addEventListener("click", loadTabs);
 
-let amH = 24, amData = null;
+var amH = 24, amData = null;
 async function loadAppMem() {
   try { amData = await (await fetch("/api/appmem")).json(); } catch (e) { return; }
   renderAppMem(); renderWrites();
@@ -2038,4 +2040,56 @@ function renderWrites() {
   const show = days.slice(0, 30).reverse(), mx = Math.max(1, ...show.map(d => d.ssd));
   $("#wr-days").htmlIf = show.length > 1 ? show.map(d => `<div title="${esc(d.day)} : ${fmtBytes(d.ssd)}${d.swap ? " · swap " + fmtBytes(d.swap) : ""}">
       <i style="height:${100 * Math.max(0, d.ssd - d.swap) / mx}%"></i><i class="sw" style="height:${100 * Math.min(d.swap, d.ssd) / mx}%"></i></div>`).join("") : "";
+}
+
+// ---------------------------------------------------------------- processeur cœur par cœur (comme Stats / iStat Menus)
+var coreEls = null;
+function renderCores(s) {
+  const tiers = (s.cpu && s.cpu.tiers) || [], g = s.gpu || {};
+  if (!tiers.length) return;
+  const sig = tiers.map(t => t.label + t.cores.length).join("") + (g.usage != null ? "G" : "");
+  if (!coreEls || coreEls.sig !== sig) {
+    const name = l => l === "E" ? T("Cœurs économes", "Efficiency cores") : l === "P" ? T("Cœurs performants", "Performance cores") : l;
+    const col = (id) => `<div class="core" id="${id}"><div class="core-bar"><i></i></div><b></b><small></small></div>`;
+    $("#cores").innerHTML = tiers.map((t, ti) => `<div class="core-group"><h3>${name(t.label)}<span id="core-t${ti}"></span></h3>
+        <div class="core-row">${t.cores.map((c, ci) => col(`core-${ti}-${ci}`)).join("")}</div></div>`).join("")
+      + (g.usage != null ? `<div class="core-group"><h3>${T("Puce graphique", "Graphics")}<span id="core-gt"></span></h3><div class="core-row">${col("core-gpu")}</div></div>` : "");
+    coreEls = { sig, cells: {} };
+    $$("#cores .core").forEach(el => { coreEls.cells[el.id] = { i: el.querySelector("i"), b: el.querySelector("b"), sm: el.querySelector("small") }; });
+  }
+  const ghz = f => f ? (f >= 1000 ? `${nf(f / 1000, 1)} GHz` : `${Math.round(f)} MHz`) : "";
+  const set = (id, u, f) => {
+    const c = coreEls.cells[id]; if (!c) return;
+    const p = Math.round(100 * (u || 0));
+    c.i.style.height = p + "%";
+    c.i.cn = p >= 85 ? "hot" : p >= 50 ? "mid" : "";
+    c.b.txt = p + " %"; c.sm.txt = ghz(f);
+  };
+  tiers.forEach((t, ti) => {
+    t.cores.forEach((c, ci) => set(`core-${ti}-${ci}`, c.u, c.f));
+    const e = $("#core-t" + ti); if (e) e.txt = T(`${Math.round(100 * t.usage)} % · jusqu'à ${ghz(t.fmax)}`, `${Math.round(100 * t.usage)}% · up to ${ghz(t.fmax)}`);
+  });
+  if (g.usage != null) { set("core-gpu", g.usage, g.freq); const e = $("#core-gt"); if (e) e.txt = T(`jusqu'à ${ghz(g.fmax)}`, `up to ${ghz(g.fmax)}`); }
+}
+
+// ---------------------------------------------------------------- réseau par appli
+var naTimer;
+const naRate = b => b < 1 ? "—" : b < 1e6 ? `${nf(b / 1e3, b < 1e4 ? 1 : 0)} Ko/s` : `${nf(b / 1e6, 1)} Mo/s`;
+async function loadNetApps() {
+  clearTimeout(naTimer);
+  if (view !== "network") return;
+  if (!document.hidden) {
+    try {
+      const r = await (await fetch("/api/netapps")).json();
+      const max = Math.max(1, ...r.apps.map(a => a.in_bps + a.out_bps));
+      $("#netapps").htmlIf = r.apps.length ? r.apps.map(a => `<div class="na-row"><span title="${esc(a.name)}">${esc(a.name)}
+          <i class="na-bar" style="width:${r.ready ? 100 * (a.in_bps + a.out_bps) / max : 0}%"></i></span>
+          <b>${r.ready ? naRate(a.in_bps) : "…"}</b><b>${r.ready ? naRate(a.out_bps) : "…"}</b><small>${fmtBytes(a.in)} / ${fmtBytes(a.out)}</small></div>`).join("")
+        : `<p class="empty">${T("Rien ne passe sur le réseau.", "Nothing is using the network.")}</p>`;
+      $("#na-total").txt = r.in != null ? T(`reçu ${fmtBytes(r.in)} · envoyé ${fmtBytes(r.out)}`, `received ${fmtBytes(r.in)} · sent ${fmtBytes(r.out)}`) : "—";
+      $("#na-ip").txt = r.ip ? `${r.ip} (${r.iface})` : "—";
+      $("#na-dns").txt = r.dns && r.dns.length ? r.dns.join(" · ") : "—";
+    } catch (e) { /* le prochain passage réessaie */ }
+  }
+  naTimer = setTimeout(loadNetApps, 3000);
 }

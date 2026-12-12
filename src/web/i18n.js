@@ -329,6 +329,14 @@
     "Fermer l'onglet": "Close tab",
     "Aucun navigateur ouvert (Safari ou Chrome).": "No browser open (Safari or Chrome).",
     "Lecture…": "Reading…",
+    "Qui utilise ta connexion": "Who is using your connection",
+    "en direct, toutes les 3 s": "live, every 3 s",
+    "Depuis son lancement": "Since it started",
+    "Échangé depuis le démarrage du Mac": "Exchanged since the Mac started",
+    "Adresse du Mac sur ton réseau": "Mac's address on your network",
+    "Serveurs DNS (annuaire des sites)": "DNS servers (site directory)",
+    "Le processeur cœur par cœur": "The processor core by core",
+    "Ta puce a deux sortes de cœurs : les économes font le travail de fond en consommant peu, les performants se réveillent pour les tâches lourdes. Des cœurs performants tous en haut pendant longtemps, c'est ce qui fait chauffer et vider la batterie.": "Your chip has two kinds of cores: efficiency cores do background work using little power, performance cores wake up for heavy tasks. Performance cores maxed out for a long time is what makes the Mac hot and drains the battery.",
   };
   // Textes avec une valeur variable : [expression, remplacement]
   const PATTERNS = [

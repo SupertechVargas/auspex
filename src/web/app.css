@@ -719,3 +719,25 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .am-sub { margin: -4px 0 8px !important; }
 .st-mem { font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 12.5px; }
 .wr-days:empty { display: none; }
+
+/* --- cœurs du processeur, réseau par appli --- */
+.cores { display: flex; flex-wrap: wrap; gap: 18px 28px; }
+.core-group h3 { font-size: 13px; margin: 0 0 8px; color: var(--ink-2); display: flex; gap: 10px; align-items: baseline; }
+.core-group h3 span { font-weight: 400; color: var(--ink-3); font-size: 12px; }
+.core-row { display: flex; gap: 10px; }
+.core { display: grid; justify-items: center; gap: 3px; width: 54px; }
+.core-bar { width: 22px; height: 84px; background: var(--sunk); border-radius: 6px; display: flex; align-items: flex-end; overflow: hidden; }
+.core-bar i { display: block; width: 100%; background: var(--cobalt); border-radius: 6px 6px 0 0; transition: height .3s; }
+.core-bar i.mid { background: var(--amber, #d9a441); }
+.core-bar i.hot { background: var(--red, #e5484d); }
+.core b { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.core small { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.na-head, .na-row { display: grid; grid-template-columns: minmax(0, 1fr) 90px 90px 150px; gap: 10px; align-items: center; }
+.na-head { font-size: 11.5px; color: var(--ink-3); padding-bottom: 4px; }
+.na-head span:not(:first-child), .na-row b, .na-row small { text-align: right; font-variant-numeric: tabular-nums; }
+.na-row { padding: 7px 0; border-top: 1px solid var(--line); }
+.na-row > span { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 5px; }
+.na-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--cobalt); border-radius: 2px; opacity: .7; }
+.na-row b { font-size: 13px; }
+.na-row small { color: var(--ink-3); font-size: 12px; }
+@media (max-width: 700px) { .na-head, .na-row { grid-template-columns: minmax(0, 1fr) 70px 70px; } .na-head span:last-child, .na-row small { display: none; } }

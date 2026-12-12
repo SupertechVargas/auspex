@@ -9,6 +9,8 @@ stabilité 10, réseau 5, entretien 5. Chaque point perdu est expliqué avec ce 
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -183,7 +185,79 @@ class Checkup:
             "Rien à faire." if st_ == "ok" else "Redémarre le Mac de temps en temps : ça libère la mémoire et applique les mises à jour.",
             0 if st_ == "ok" else 2)
 
+        # 9. Sécurité : protections de macOS (lecture seule, sans droits administrateur)
+        self._step("Protections de macOS", 0.9)
+        sec = security_state()
+        weak = [k for k in ("filevault", "sip", "gatekeeper") if sec.get(k) is False]
+        st_ = "bad" if weak else "warn" if sec.get("firewall") is False else "ok"
+        names = {"filevault": "chiffrement FileVault", "sip": "protection du système (SIP)", "gatekeeper": "Gatekeeper"}
+        val = " · ".join(f"{lab} {'oui' if sec.get(k) else 'non' if sec.get(k) is False else '?'}" for k, lab in
+                         (("filevault", "FileVault"), ("firewall", "coupe-feu"), ("sip", "SIP"), ("gatekeeper", "Gatekeeper")))
+        adv = ("Rien à faire." if st_ == "ok" else
+               "Le coupe-feu est coupé (réglage d'origine d'Apple). Sur un Wi-Fi public, active-le : Réglages Système → Réseau → Coupe-feu."
+               if st_ == "warn" else "À réactiver : " + ", ".join(names[k] for k in weak) + ".")
+        add("Sécurité", "Protections de macOS", st_, val, adv, {"ok": 0, "warn": 1, "bad": 8}[st_])
+
+        # 10. Mises à jour de macOS (demande la liste à Apple, ~10 s)
+        self._step("Mises à jour de macOS (environ 10 s)", 0.93)
+        up_ = software_updates()
+        if up_ is None:
+            add("Entretien", "Mises à jour de macOS", "ok", "non vérifié (pas de réponse d'Apple)", "Réessaie plus tard.", 0)
+        else:
+            st_ = "warn" if up_ else "ok"
+            add("Entretien", "Mises à jour de macOS", st_, "à jour" if not up_ else f"{len(up_)} en attente : " + ", ".join(up_[:3]),
+                "Rien à faire." if not up_ else "Installe-les : Réglages Système → Général → Mise à jour de logiciels.",
+                0 if not up_ else 3)
+
+        # 11. Sauvegarde Time Machine
+        tm = time_machine()
+        st_ = "ok" if tm.get("configured") else "warn"
+        add("Sauvegarde", "Time Machine", st_,
+            ("configurée" + (f", dernière : {tm['last']}" if tm.get("last") else "")) if tm.get("configured") else "aucune sauvegarde configurée",
+            "Rien à faire." if st_ == "ok" else
+            "Sans sauvegarde, une panne du SSD fait tout perdre. Branche un disque externe et active Time Machine : Réglages Système → Général → Time Machine.",
+            0 if st_ == "ok" else 5)
+
         score = max(0, 100 - sum(c["lost"] for c in checks))
         grade = "Très bon" if score >= 85 else "Bon" if score >= 70 else "À surveiller" if score >= 50 else "À traiter"
         return {"ts": time.time(), "score": score, "grade": grade, "checks": checks,
                 "history_minutes": ts7.get("minutes") or 0, "recoverable": recover}
+
+
+def _out(cmd: list[str], timeout: float = 10) -> str:
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return (r.stdout + r.stderr).strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def security_state() -> dict:
+    """Protections de macOS, lues sans droits administrateur. None = lecture impossible."""
+    def yn(txt, on, off):
+        t = txt.lower()
+        return True if on in t else False if off in t else None
+    return {
+        "filevault": yn(_out(["/usr/bin/fdesetup", "status"]), "is on", "is off"),
+        "firewall": yn(_out(["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate"]), "enabled", "disabled"),
+        "sip": yn(_out(["/usr/bin/csrutil", "status"]), "enabled", "disabled"),
+        "gatekeeper": yn(_out(["/usr/sbin/spctl", "--status"]), "assessments enabled", "assessments disabled"),
+    }
+
+
+def software_updates() -> list[str] | None:
+    """Noms des mises à jour proposées par Apple ([] = à jour, None = pas de réponse)."""
+    out = _out(["/usr/sbin/softwareupdate", "-l"], timeout=60)
+    if "No new software available" in out:
+        return []
+    names = [ln.split("Label:", 1)[1].strip() for ln in out.splitlines() if "Label:" in ln]
+    return names or None
+
+
+def time_machine() -> dict:
+    out = _out(["/usr/bin/tmutil", "destinationinfo"])
+    if not out or "No destinations configured" in out:
+        return {"configured": False}
+    last = _out(["/usr/bin/tmutil", "latestbackup"])
+    m = re.search(r"(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})", last)
+    return {"configured": True, "last": f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else None}

@@ -275,6 +275,14 @@
         <div class="speed-out"><b id="speed-val">—</b><span>Mbit/s</span></div>
         <button class="primary" id="speed-btn">Lancer le test</button>
       </div>
+      <div class="panel" id="netapps-panel">
+        <div class="panel-head"><h2>Qui utilise ta connexion</h2><span class="hint" style="margin:0">en direct, toutes les 3 s</span></div>
+        <div class="na-head"><span></span><span>Reçu</span><span>Envoyé</span><span>Depuis son lancement</span></div>
+        <div id="netapps"><p class="empty">Lecture…</p></div>
+        <div class="kv" style="margin-top:12px"><span>Échangé depuis le démarrage du Mac</span><b id="na-total">—</b></div>
+        <div class="kv"><span>Adresse du Mac sur ton réseau</span><b id="na-ip">—</b></div>
+        <div class="kv"><span>Serveurs DNS (annuaire des sites)</span><b id="na-dns">—</b></div>
+      </div>
       <div class="hw-grid">
         <div class="panel">
           <h2>Wi-Fi</h2>
@@ -294,6 +302,11 @@
         <div class="panel-head"><h2>Où part l'énergie de la puce</h2><span class="hint" id="syn-chip-head" style="margin:0"></span></div>
         <svg id="syn-chip" class="memflow" viewBox="0 0 1000 310" role="img" aria-label="Schéma de l'énergie de la puce"></svg>
         <p class="hint">Chaque partie de la puce consomme de l'énergie, qui devient de la chaleur, puis le ventilateur l'évacue. Plus il y a de points, plus ça consomme. Au repos, presque rien ne circule : c'est normal.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Le processeur cœur par cœur</h2><span class="hint" style="margin:0">en direct</span></div>
+        <div class="cores" id="cores"></div>
+        <p class="hint">Ta puce a deux sortes de cœurs : les économes font le travail de fond en consommant peu, les performants se réveillent pour les tâches lourdes. Des cœurs performants tous en haut pendant longtemps, c'est ce qui fait chauffer et vider la batterie.</p>
       </div>
       <div class="energy-grid">
         <div class="panel">
