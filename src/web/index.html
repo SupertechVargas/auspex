@@ -222,7 +222,7 @@
     <!-- ================= RÉSEAU ================= -->
     <section class="view" id="v-network">
       <div class="panel">
-        <svg id="netchain" class="netchain" viewBox="0 0 760 150" role="img" aria-label="Chaîne réseau Mac, box, Internet"></svg>
+        <svg id="netchain" class="netchain" viewBox="0 0 760 175" role="img" aria-label="Chaîne réseau Mac, box, Internet"></svg>
         <p class="diag" id="net-diag">—</p>
       </div>
       <div class="charts2">
@@ -319,8 +319,12 @@
       <div class="panel">
         <div class="panel-head"><h2>Ports</h2><span class="hint" style="margin:0">mis à jour toutes les 3 s</span></div>
         <div class="ports" id="ports"></div>
-        <h3 class="sub">Appareils USB branchés</h3>
-        <div id="usb"><p class="empty">—</p></div>
+        <div id="usb" hidden></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Tout ce qui est branché sur ton Mac</h2><span class="hint" style="margin:0">USB, Thunderbolt, disques, Bluetooth, écrans</span></div>
+        <div class="plugs" id="plugged"><p class="empty">Lecture en cours…</p></div>
+        <p class="hint" id="plugged-note"></p>
       </div>
       <div class="hw-grid">
         <div class="panel">

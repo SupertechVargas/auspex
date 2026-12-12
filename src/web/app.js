@@ -228,7 +228,7 @@ const net = { gwOk: null, inetOk: null, inBps: 0, outBps: 0, pk: [] };
   const nodes = [[90, "Ce Mac", "M"], [380, "Box", "B"], [670, "Internet", "I"]];
   net.l1 = svgEl("line", { class: "link", x1: 130, y1: 62, x2: 340, y2: 62 }, svg);
   net.l2 = svgEl("line", { class: "link", x1: 420, y1: 62, x2: 630, y2: 62 }, svg);
-  net.ms1 = svgEl("text", { class: "ms", x: 235, y: 44 }, svg); net.wifiT = svgEl("text", { class: "s", x: 235, y: 86 }, svg); net.ms2 = svgEl("text", { class: "ms", x: 525, y: 44 }, svg);
+  net.ms1 = svgEl("text", { class: "ms", x: 235, y: 44 }, svg); net.wifiT = svgEl("text", { class: "s", x: 235, y: 86 }, svg); net.btT = svgEl("text", { class: "s", x: 52, y: 164, style: "text-anchor:start" }, svg); net.ms2 = svgEl("text", { class: "ms", x: 525, y: 44 }, svg);
   net.n = nodes.map(([x, label, k]) => {
     const c = svgEl("circle", { class: "node", cx: x, cy: 62, r: 38 }, svg);
     const ico = { M: "M-14 -9h28v18h-28zM-19 13h38", B: "M-15 2h30v10h-30zM-9 -12v14M9 -12v14M-4 7h.01", I: "M0 -15a15 15 0 1 0 .01 0M-15 0h30M0 -15c-6 8-6 22 0 30M0 -15c6 8 6 22 0 30" }[k];
@@ -284,6 +284,13 @@ const healthRing = ring($("#health-ring"), 200, 16);
     const sub = svgEl("text", { class: "s", x: side ? x + 52 : x, y: side ? y + 22 : y + 96, style: side ? "text-anchor:start" : "" }, svg);
     flow.n[k] = { c, w, sub };
   }
+  // appareils branchés (téléphone, clé, disque…) : affiché seulement quand il y en a
+  flow.links.MD = svgEl("path", { class: "link", d: `M${N.M[0] + 40} ${N.M[1]} C${N.M[0] + 130} ${N.M[1]} ${570 - 130} 280 ${570 - 40} 280`, style: "display:none" }, svg);
+  const g = svgEl("g", { style: "display:none" }, svg);
+  const c = svgEl("circle", { class: "node on", cx: 570, cy: 280, r: 36 }, g);
+  svgEl("path", { class: "ico", d: "M-7 -14h14v28h-14zM-2 10h4", transform: "translate(570 280)" }, g);
+  svgEl("text", { x: 622, y: 264, style: "text-anchor:start" }, g).textContent = "Appareils branchés";
+  flow.D = { g, c, w: svgEl("text", { class: "w", x: 622, y: 284, style: "text-anchor:start" }, g), sub: svgEl("text", { class: "s", x: 622, y: 302, style: "text-anchor:start" }, g) };
 })();
 function flowFrame(dt) {
   if (REDUCED) return;
@@ -296,6 +303,7 @@ function flowFrame(dt) {
   };
   if (flow.plugged) { spawn("AM", flow.pin); spawn("MS", flow.sys); spawn("MB", flow.bat); }
   else { spawn("MB", flow.sys, true); spawn("MS", flow.sys); }
+  if (flow.devs) spawn("MD", 2);
   flow.dots = flow.dots.filter(d => {
     d.t += dt * 0.9;
     if (d.t >= 1) { d.el.remove(); return false; }
@@ -604,7 +612,7 @@ const syns = [];
 function synoptic(svg, view, N, L) {
   const s = { view, n: {}, links: {}, st: {}, dots: [] };
   const curve = (a, b) => { const dx = (b.x - a.x) * 0.45; return `M${a.x + a.r + 4} ${a.y} C${a.x + dx} ${a.y} ${b.x - dx} ${b.y} ${b.x - b.r - 4} ${b.y}`; };
-  for (const k in L) { const [a, b] = L[k]; s.links[k] = svgEl("path", { class: "link", d: curve(N[a], N[b]) }, svg); }
+  for (const k in L) s.links[k] = svgEl("path", { class: "link", d: typeof L[k] === "string" ? L[k] : curve(N[L[k][0]], N[L[k][1]]) }, svg);
   s.layer = svgEl("g", {}, svg);
   for (const k in N) {
     const o = N[k], g = svgEl("g", { class: "vnode" }, svg);
@@ -616,7 +624,7 @@ function synoptic(svg, view, N, L) {
     const t = svgEl("text", { x: tx, y: ys[0], style: `text-anchor:${anchor}` }, g); t.textContent = o.label;
     const w = svgEl("text", { class: "w", x: tx, y: ys[1], style: `text-anchor:${anchor}` }, g);
     const sub = svgEl("text", { class: "s", x: tx, y: ys[2], style: `text-anchor:${anchor}` }, g);
-    s.n[k] = { c, t, w, sub };
+    s.n[k] = { g, c, t, w, sub };
   }
   syns.push(s);
   return s;
@@ -649,7 +657,9 @@ const synDisk = $("#syn-disk") && synoptic($("#syn-disk"), "storage", {
   data: { x: 760, y: 50, r: 36, side: "right", label: "Tes données et tes applis", ico: "M-14 -10h10l4 4h14v16h-28z" },
   sys: { x: 760, y: 150, r: 36, side: "right", label: "macOS et système", ico: "M-12 -12h24v24h-24zM-6 -6h12v12h-12z" },
   free: { x: 760, y: 250, r: 36, side: "right", label: "Place libre", ico: "M-14 -10h28v20h-28zM-6 0h12" },
-}, { io: ["apps", "ssd"], data: ["ssd", "data"], sys: ["ssd", "sys"], free: ["ssd", "free"] });
+  ext: { x: 130, y: 340, r: 34, side: "right", label: "Disque externe", ico: "M-14 -8h28v16h-28zM-8 3h.01M-3 3h10" },
+}, { io: ["apps", "ssd"], data: ["ssd", "data"], sys: ["ssd", "sys"], free: ["ssd", "free"], ext: "M88 150 C28 150 28 340 92 340" });
+if (synDisk) { synDisk.n.ext.g.style.display = "none"; synDisk.links.ext.style.display = "none"; }
 function renderSynDisk(s) {
   if (!synDisk) return;
   const d = s.disk || {}, n = synDisk.n, r = d.read_bps || 0, w = d.write_bps || 0;
@@ -709,6 +719,85 @@ function renderSynChip(s) {
   n.heat.c.setAttribute("class", "node " + (tc == null ? "" : tc < 70 ? "on" : tc < 90 ? "warn" : "bad"));
   n.fan.c.setAttribute("class", "node" + (fr ? " on" : ""));
   $("#syn-chip-head").textContent = tc == null ? "" : T(`Processeur à ${nf(tc)} °C`, `CPU at ${nf(tc)} °C`);
+}
+
+// ---------------------------------------------------------------- tout ce qui est branché sur le Mac
+const btBatt = d => Object.entries(d.battery || {}).filter(([, x]) => x != null)
+  .map(([k, x]) => `${{ main: "", left: T("gauche ", "left "), right: T("droite ", "right "), case: T("boîtier ", "case ") }[k] ?? k + " "}${x} %`).join(" · ");
+const fmtLink = b => !b ? null : b >= 1e9 ? `${nf(b / 1e9, b % 1e9 ? 1 : 0)} Gbit/s` : `${nf(b / 1e6)} Mbit/s`;
+const KIND_EN = { "audio": "audio", "communication": "communication", "clavier, souris ou manette": "keyboard, mouse or controller", "photo / téléphone": "photo / phone",
+  "imprimante": "printer", "stockage": "storage", "hub USB": "USB hub", "lecteur de carte": "card reader", "caméra": "camera", "sans fil": "wireless", "multifonction": "multifunction" };
+// liste à plat des appareils USB et Thunderbolt, enrichie de ce que dit le registre matériel (type, vitesse, courant)
+function pluggedDevices(s) {
+  const hw = s.hw || {}, inv = s.inv || {}, reg = inv.usb || [], out = [];
+  const walk = (l, depth) => l.forEach(d => {
+    const r = reg.find(x => x.name === d.name) || {};
+    if (!r.hub && d.name && !/hub/i.test(d.name)) out.push({ name: d.name, vendor: d.vendor || r.vendor, kind: r.kind, speed: d.speed || fmtLink(r.speed_bps),
+      ma_req: d.ma_required, ma_av: d.ma_available, disk: d.disk, bus: "USB" });
+    walk(d.children || [], depth + 1);
+  });
+  walk(hw.usb || [], 0);
+  for (const p of hw.ports || []) for (const d of p.devices || []) if (d.name && !out.some(x => x.name === d.name))
+    out.push({ name: d.name, vendor: d.vendor, speed: d.speed, bus: "Thunderbolt", port: p.id });
+  return out;
+}
+const mAtoW = ma => ma != null ? nf(5 * ma / 1000, 1) + " W" : null;   // les appareils USB sont alimentés en 5 V
+function renderPlugged(s) {
+  const inv = s.inv || {}, devs = pluggedDevices(s), disks = inv.ext_disks || [], bt = inv.bluetooth, tc = inv.typec || [];
+  const btOn = bt && bt.on ? bt.devices.filter(d => d.connected) : [];
+  const ext = (inv.displays || []).filter(d => !d.internal);
+  const card = (ico, title, sub, rows) => `<div class="plug"><div class="plug-ico">${ico}</div><div><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}
+      <div class="plug-kv">${rows.filter(r => r[1] != null && r[1] !== "").map(([k, v]) => `<span>${k}</span><b>${esc(String(v))}</b>`).join("")}</div></div></div>`;
+  const I = { usb: `<svg viewBox="0 0 24 24"><path d="M12 3v14M8 7l4-4 4 4M7 12h4M13 9h4M7 12v2a2 2 0 0 0 2 2h3M17 9v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="19" r="2"/></svg>`,
+    disk: `<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h.01M11 14h6"/></svg>`,
+    bt: `<svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>`,
+    scr: `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></svg>` };
+  const html = []
+    .concat(devs.map(d => card(I.usb, d.name, [d.vendor, d.kind ? T(d.kind, KIND_EN[d.kind] || d.kind) : null].filter(Boolean).join(" · "), [
+      [T("Branché en", "Connected via"), d.bus + (d.port ? ` · port ${d.port}` : "")],
+      [T("Vitesse du lien", "Link speed"), d.speed],
+      [T("Courant demandé", "Current requested"), d.ma_req != null ? `${d.ma_req} mA (≈ ${mAtoW(d.ma_req)})` : null],
+      [T("Courant disponible", "Current available"), d.ma_av != null ? `${d.ma_av} mA (≈ ${mAtoW(d.ma_av)})` : null],
+      [T("Disque", "Disk"), d.disk]])))
+    .concat(disks.map(d => card(I.disk, d.name, T(`disque externe${d.ssd ? " SSD" : ""}`, `external ${d.ssd ? "SSD" : "disk"}`), [
+      [T("Branché en", "Connected via"), d.protocol], [T("Taille", "Size"), d.size ? fmtBytes(d.size) : null]]
+      .concat(d.volumes.map(v => [esc(v.name || "volume"), v.free != null ? T(`${fmtBytes(v.free)} libres sur ${fmtBytes(v.size)}`, `${fmtBytes(v.free)} free of ${fmtBytes(v.size)}`) + (v.fs ? ` · ${v.fs}` : "") : v.fs])))))
+    .concat(btOn.map(d => card(I.bt, d.name, [T("Bluetooth", "Bluetooth"), d.kind].filter(Boolean).join(" · "), [[T("Batterie", "Battery"), btBatt(d) || T("non communiquée", "not reported")]])))
+    .concat(ext.map(d => card(I.scr, d.name || T("Écran externe", "External display"), T("écran externe", "external display"), [
+      [T("Définition", "Resolution"), d.pixels], [T("Affiché comme", "Looks like"), d.looks_like], [T("Fréquence", "Refresh rate"), d.hz ? nf(d.hz) + " Hz" : null]])));
+  const actives = tc.filter(p => p.active);
+  $("#plugged").innerHTML = html.length ? html.join("")
+    : `<p class="empty">${T("Rien de branché pour l'instant (hors chargeur). Branche un téléphone, une clé ou un disque : il apparaît ici en quelques secondes, avec ses détails.", "Nothing plugged in right now (apart from the charger). Plug in a phone, a stick or a drive: it shows up here within seconds, with its details.")}</p>`;
+  const oc = tc.reduce((t, p) => t + (p.power["Overcurrent Count"] || 0), 0);
+  $("#plugged-note").textContent = tc.length ? T(`Ports USB-C actifs : ${actives.length} sur ${tc.length}. Surintensités relevées par les ports : ${oc}${oc ? " : essaie un autre câble ou appareil." : ", tout va bien."}`,
+    `Active USB-C ports: ${actives.length} of ${tc.length}. Overcurrents recorded by the ports: ${oc}${oc ? ": try another cable or device." : ", all good."}`) : "";
+  // schéma Alimentation : branche « Appareils branchés »
+  const pw = devs.filter(d => d.bus === "USB" || d.bus === "Thunderbolt");
+  if (flow.D) {
+    const on = pw.length > 0, req = pw.reduce((t, d) => t + (d.ma_req || 0), 0);
+    flow.D.g.style.display = on ? "" : "none"; flow.links.MD.style.display = on ? "" : "none";
+    $("#powerflow").setAttribute("viewBox", on ? "0 0 760 330" : "0 0 760 230"); $("#powerflow").style.aspectRatio = on ? "760 / 330" : "";
+    flow.devs = on ? 1 : 0;
+    flow.D.w.textContent = on ? (req ? `≈ ${mAtoW(req)}` : T(`${pw.length} appareil${pw.length > 1 ? "s" : ""}`, `${pw.length} device${pw.length > 1 ? "s" : ""}`)) : "";
+    flow.D.sub.textContent = on ? pw.slice(0, 2).map(d => d.name).join(", ") + (pw.length > 2 ? "…" : "") : "";
+    flow.links.MD.classList.toggle("on", on);
+  }
+  // schéma Stockage : disques externes
+  if (synDisk && synDisk.n.ext) {
+    const on = disks.length > 0, n = synDisk.n.ext;
+    n.g.style.display = on ? "" : "none"; synDisk.links.ext.style.display = on ? "" : "none";
+    $("#syn-disk").setAttribute("viewBox", on ? "0 0 1000 400" : "0 0 1000 310");
+    if (on) {
+      const free = disks.reduce((t, d) => t + d.volumes.reduce((u, v) => u + (v.free || 0), 0), 0);
+      n.t.textContent = disks.length > 1 ? T(`${disks.length} disques externes`, `${disks.length} external drives`) : disks[0].name;
+      n.w.textContent = fmtBytes(disks.reduce((t, d) => t + (d.size || 0), 0));
+      n.sub.textContent = T(`${fmtBytes(free)} libres`, `${fmtBytes(free)} free`);
+      n.c.setAttribute("class", "node on"); synDisk.links.ext.setAttribute("class", "link cool");
+    }
+  }
+  // schéma Réseau : Bluetooth
+  if (net.btT) net.btT.textContent = !bt ? "" : !bt.on ? T("Bluetooth désactivé", "Bluetooth off")
+    : btOn.length ? T("Bluetooth : ", "Bluetooth: ") + btOn.map(d => d.name + (btBatt(d) ? ` (${btBatt(d)})` : "")).join(", ") : T("Bluetooth activé, aucun appareil connecté", "Bluetooth on, no device connected");
 }
 
 // ---------------------------------------------------------------- mémoire : trois façons de la dessiner (à essayer)
@@ -967,7 +1056,7 @@ function render() {
   const bf = $("#batt-fill"); bf.style.width = (bp || 0) + "%"; bf.classList.toggle("charging", !!p.charging);
   bf.style.backgroundColor = bp == null ? C.ink3 : bp <= 10 ? C.red : bp <= 20 ? C.amber : C.teal;
   $("#batt-state").textContent = p.charging ? "En charge." : p.plugged ? "Branché, charge en pause (macOS gère la charge optimisée)." : "Sur batterie.";
-  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s); renderSynDisk(s); renderSynChip(s); if (view === "memory") { renderVerdict(); renderViz(); }
+  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s); renderSynDisk(s); renderSynChip(s); renderPlugged(s); if (view === "memory") { renderVerdict(); renderViz(); }
   // alertes
   const al = $("#alerts"), sig = JSON.stringify(s.alerts.map(a => a.msg));
   if (al.dataset.sig !== sig) { al.dataset.sig = sig;

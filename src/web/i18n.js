@@ -308,6 +308,11 @@
     "Puce M2": "M2 chip",
     "Chaleur": "Heat",
     "Chaque partie de la puce consomme de l'énergie, qui devient de la chaleur, puis le ventilateur l'évacue. Plus il y a de points, plus ça consomme. Au repos, presque rien ne circule : c'est normal.": "Each part of the chip uses energy, which turns into heat, and the fan carries it away. The more dots, the more it uses. At rest almost nothing flows: that's normal.",
+    "Tout ce qui est branché sur ton Mac": "Everything plugged into your Mac",
+    "USB, Thunderbolt, disques, Bluetooth, écrans": "USB, Thunderbolt, drives, Bluetooth, displays",
+    "Appareils branchés": "Plugged-in devices",
+    "Disque externe": "External drive",
+    "Ce Mac": "This Mac",
   };
   // Textes avec une valeur variable : [expression, remplacement]
   const PATTERNS = [

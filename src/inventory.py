@@ -267,6 +267,88 @@ class GrowthWatch:
         return sorted(out, key=lambda x: -x["grow"])
 
 
+
+# ---------------------------------------------------------------- appareils branchés
+_USB_CLASS = {1: "audio", 2: "communication", 3: "clavier, souris ou manette", 6: "photo / téléphone", 7: "imprimante",
+              8: "stockage", 9: "hub USB", 10: "communication", 11: "lecteur de carte", 14: "caméra", 224: "sans fil", 239: "multifonction"}
+_USB_SPEED = {0: 1.5e6, 1: 12e6, 2: 480e6, 3: 5e9, 4: 10e9, 5: 20e9}
+
+
+def _ioreg(*args: str) -> list:
+    try:
+        return plistlib.loads(_run(["/usr/sbin/ioreg", "-a", *args]) or b"") or []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _walk(nodes):
+    for n in nodes or []:
+        yield n
+        yield from _walk(n.get("IORegistryEntryChildren"))
+
+
+def _power_keys(d: dict) -> dict:
+    """Garde les valeurs numériques qui parlent de courant ou de puissance (jamais le n° de série)."""
+    return {k: v for k, v in d.items() if isinstance(v, int) and not isinstance(v, bool)
+            and re.search(r"power|current|milliamp|watt|sink", k, re.I) and "serial" not in k.lower()}
+
+
+def read_usb_devices() -> list[dict]:
+    out = []
+    for d in _walk(_ioreg("-r", "-c", "IOUSBHostDevice", "-l")):
+        if "idVendor" not in d:
+            continue
+        cls = d.get("bDeviceClass") or 0
+        if not cls:   # la classe est souvent portée par l'interface
+            for ch in _walk(d.get("IORegistryEntryChildren")):
+                if ch.get("bInterfaceClass"):
+                    cls = ch["bInterfaceClass"]; break
+        speed = d.get("UsbLinkSpeed") or _USB_SPEED.get(d.get("Device Speed"))
+        out.append({
+            "name": d.get("USB Product Name") or d.get("kUSBProductString") or d.get("IORegistryEntryName") or "Appareil USB",
+            "vendor": d.get("USB Vendor Name") or d.get("kUSBVendorString"),
+            "kind": _USB_CLASS.get(cls), "hub": cls == 9, "speed_bps": speed,
+            "power": _power_keys(d),
+        })
+    return out
+
+
+def read_typec() -> list[dict]:
+    """Ports USB-C / Thunderbolt : actif ou non, et ce qui y passe (USB, Thunderbolt, écran)."""
+    out = []
+    for d in _ioreg("-r", "-k", "ConnectionActive"):
+        name = d.get("PortDescription") or d.get("Description")
+        if not name or not str(name).startswith("Port-"):
+            continue
+        out.append({"port": str(name).replace("Port-", "").replace("@", " "), "active": bool(d.get("ConnectionActive")),
+                    "transports": [t for t in (d.get("TransportsActive") or []) if t != "CC"], "power": _power_keys(d)})
+    return out
+
+
+def read_external_disks() -> list[dict]:
+    try:
+        lst = plistlib.loads(_run(["/usr/sbin/diskutil", "list", "-plist", "external", "physical"]) or b"")
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for whole in lst.get("AllDisksAndPartitions", []):
+        try:
+            info = plistlib.loads(_run(["/usr/sbin/diskutil", "info", "-plist", whole["DeviceIdentifier"]]))
+        except Exception:  # noqa: BLE001
+            info = {}
+        vols = []
+        for p in (whole.get("Partitions") or []) + (whole.get("APFSVolumes") or []):
+            if p.get("MountPoint"):
+                try:
+                    vi = plistlib.loads(_run(["/usr/sbin/diskutil", "info", "-plist", p["DeviceIdentifier"]]))
+                except Exception:  # noqa: BLE001
+                    vi = {}
+                vols.append({"name": p.get("VolumeName") or vi.get("VolumeName"), "size": vi.get("TotalSize") or p.get("Size"),
+                             "free": vi.get("APFSContainerFree") or vi.get("FreeSpace"), "fs": vi.get("FilesystemName")})
+        out.append({"name": info.get("MediaName") or whole["DeviceIdentifier"], "size": info.get("TotalSize") or whole.get("Size"),
+                    "protocol": info.get("BusProtocol"), "ssd": info.get("SolidState"), "volumes": vols})
+    return out
+
 # ---------------------------------------------------------------- fil de lecture
 class InventoryReader(threading.Thread):
     def __init__(self, state, apps_fn):
@@ -276,13 +358,14 @@ class InventoryReader(threading.Thread):
 
     def run(self):
         n = 0
-        sp, vols, snaps = {}, None, 0
+        sp, vols, snaps, ext = {}, None, 0, []
         prev, prev_t = None, 0.0
         while True:
             try:
                 if n % 3 == 0:          # toutes les 60 s
                     sp = _sp("SPAirPortDataType", "SPBluetoothDataType", "SPDisplaysDataType", "SPPowerDataType")
                     vols, snaps = read_volumes(), local_snapshots()
+                    ext = read_external_disks()
                     try:
                         self.growth.sample(self.apps_fn().get("apps", []))
                     except Exception:  # noqa: BLE001
@@ -295,6 +378,7 @@ class InventoryReader(threading.Thread):
                     "ts": time.time(), "pd": read_pd_ports(), "wifi": read_wifi(sp), "bluetooth": read_bluetooth(sp),
                     "displays": read_displays(sp), "power": read_power_settings(sp), "volumes": vols, "snapshots": snaps,
                     "mem": mem, "growing": self.growth.growing(),
+                    "usb": read_usb_devices(), "typec": read_typec(), "ext_disks": ext,
                 })
             except Exception:  # noqa: BLE001
                 pass

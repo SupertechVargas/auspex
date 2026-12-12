@@ -261,7 +261,7 @@ main { padding: 22px 32px 90px; min-width: 0; }
 @keyframes rise { from { transform: translate(calc(-50% - 114px), 20px); opacity: 0; } }
 
 /* ---------- réseau ---------- */
-.netchain { width: 100%; height: auto; aspect-ratio: 760 / 150; display: block; }
+.netchain { width: 100%; height: auto; aspect-ratio: 760 / 175; display: block; }
 .netchain .node { fill: var(--sunk); stroke: var(--line); stroke-width: 1.5; }
 .netchain .node.ok { stroke: var(--teal); }
 .netchain .node.bad { stroke: var(--red); fill: color-mix(in srgb, var(--red) 12%, var(--sunk)); }
@@ -678,3 +678,12 @@ main { padding: 22px 32px 90px; min-width: 0; }
 .memflow .dot { fill: var(--amber); } .memflow .dot.cool { fill: var(--cobalt); }
 .memflow .link.sys { stroke: color-mix(in srgb, var(--gpu) 40%, var(--line)); }
 .memflow .link { transition: stroke .3s, stroke-width .6s; }
+
+/* --- tout ce qui est branché --- */
+.netchain text.s { text-anchor: middle; }
+.plugs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.plug { display: grid; grid-template-columns: 40px 1fr; gap: 12px; background: var(--sunk); border-radius: 12px; padding: 12px 14px; }
+.plug-ico svg { width: 30px; height: 30px; fill: none; stroke: var(--teal); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.plug b { font-size: 13.5px; } .plug > div > small { display: block; color: var(--ink-3); font-size: 12px; margin-top: 1px; }
+.plug-kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin-top: 8px; font-size: 12.5px; }
+.plug-kv span { color: var(--ink-2); } .plug-kv b { font-weight: 500; font-size: 12.5px; }
