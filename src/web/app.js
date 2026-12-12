@@ -392,7 +392,8 @@ function renderPower(s) {
 // Les phrases qui contiennent des valeurs sont écrites dans les deux langues ici ; les libellés fixes passent par i18n.js.
 const T = (fr, en) => LANG === "en" ? en : fr;
 let invTs = 0;
-const legend = parts => parts.map(x => `<span><i style="background:${x.c}"></i>${esc(x.label)} <b>${fmtBytes(x.bytes)}</b></span>`).join("");
+const EXPLAIN_KEY = { app: "app", wired: "wired", compressed: "compressed", cached: "cached", other: "used", free: "used" };
+const legend = parts => parts.map(x => `<span${x.key && EXPLAIN_KEY[x.key] ? ` data-explain="${EXPLAIN_KEY[x.key]}"` : ""}><i style="background:${x.c}"></i>${esc(x.label)} <b>${fmtBytes(x.bytes)}</b></span>`).join("");
 const plural = (n, fr, en) => n > 1 ? T(fr + "s", en + "s") : T(fr, en);
 function renderInv(s) {
   const inv = s.inv;
@@ -478,6 +479,123 @@ function renderInv(s) {
         ? T("Le mode économie d'énergie est actif sur batterie : bonne autonomie, un peu moins de puissance.", "Low Power Mode is on when on battery: better battery life, a little less speed.")
         : T("Sur batterie, le mode économie d'énergie gagnerait de l'autonomie.", "On battery, Low Power Mode would add battery life.")}</p>`;
   }
+}
+
+// ---------------------------------------------------------------- mémoire : verdict, conseils, nettoyage réel
+// Honnêteté : le seul vrai gain vient des applis fermées. La purge (option) ne vide que le cache de fichiers,
+// que macOS reremplit ensuite ; elle est donc décochée par défaut et son effet est affiché à part.
+let lastApps = null;
+const MB = 1024 ** 2;
+function memState() {
+  const s = last; if (!s) return null;
+  const m = s.mem, im = s.inv && s.inv.mem, r = im && im.rates;
+  const part = k => im ? (im.parts.find(x => x.key === k) || {}).bytes || 0 : 0;
+  const total = m.total || (im && im.total) || 0;
+  const swapRate = r ? (r.swapout || 0) : null;
+  const comp = part("compressed"), compRatio = total ? comp / total : 0;
+  const apps = lastApps ? lastApps.apps : [];
+  const growingPids = new Set(((s.inv && s.inv.growing) || []).map(g => g.pid));
+  const idle = apps.filter(a => a.quittable && !a.active && a.cpu < 1 && a.rss >= 250 * MB);
+  const leaking = apps.filter(a => a.quittable && growingPids.has(a.pid));
+  const level = (m.pressure_level >= 2 || (swapRate != null && swapRate > 100 * MB)) ? "bad"
+    : (m.pressure_level === 1 || (swapRate != null && swapRate > 10 * MB) || compRatio > 0.25) ? "warn" : "ok";
+  return { m, im, r, total, swapRate, comp, compRatio, apps, idle, leaking, level };
+}
+function cleanCandidates(st) {
+  const map = new Map();
+  for (const a of st.idle) map.set(a.pid, { ...a, why: T("endormie", "idle") });
+  for (const a of st.leaking) if (!a.active) map.set(a.pid, { ...a, why: T("fuite probable", "likely leak") });
+  if (st.level !== "ok") for (const a of st.apps) if (a.quittable && !a.active && a.rss >= 150 * MB && !map.has(a.pid)) map.set(a.pid, { ...a, why: T("en arrière-plan", "in background") });
+  return [...map.values()].sort((a, b) => b.rss - a.rss);
+}
+function renderVerdict() {
+  const st = memState(); if (!st) return;
+  const box = $("#mem-verdict"); box.classList.remove("ok", "warn", "bad"); box.classList.add(st.level);
+  const cand = cleanCandidates(st), gain = cand.reduce((t, a) => t + a.rss, 0);
+  $("#mv-title").textContent = { ok: T("Ta mémoire va bien", "Your memory is fine"), warn: T("Ta mémoire est serrée", "Your memory is tight"), bad: T("Ta mémoire manque", "Your Mac is short of memory") }[st.level];
+  $("#mv-text").textContent = {
+    ok: T("Il reste de la marge. Une RAM qui paraît presque pleine est normale : macOS garde des fichiers en cache et les rend dès qu'il faut.",
+          "There's room to spare. RAM that looks almost full is normal: macOS keeps files in cache and gives the space back when needed."),
+    warn: T("Le Mac compresse pour tout faire tenir. Ça fonctionne, mais il peut ralentir par moments. Fermer ce qui ne sert pas lui redonne de l'air.",
+            "The Mac is compressing to make everything fit. It works, but may slow down at times. Quitting what you don't use gives it room."),
+    bad: T("Le Mac écrit de la mémoire sur le SSD pour faire de la place : c'est ce qui le rend lent. Ferme une grosse appli pour le soulager tout de suite.",
+           "The Mac is writing memory to the SSD to make room: that's what slows it down. Quit a big app to relieve it right away."),
+  }[st.level];
+  const g = (id, val, sub, cls) => { const el = $("#" + id); el.textContent = val; el.parentElement.className = "gauge " + (cls || ""); $("#" + id + "-s").textContent = sub; };
+  const pl = st.m.pressure_level ?? 0;
+  g("mv-press", st.m.pressure_pct == null ? "—" : nf(st.m.pressure_pct) + " %",
+    [T("normale", "normal"), T("élevée", "high"), T("critique", "critical")][pl] || "", ["ok", "warn", "bad"][pl]);
+  g("mv-swap", st.swapRate == null ? "…" : st.swapRate < MB ? T("aucune", "none") : fmtBytes(st.swapRate) + T("/min", "/min"),
+    st.swapRate == null ? T("mesure en cours (20 s)", "measuring (20 s)") : T(`swap occupé : ${fmtBytes(st.m.swap_used || 0)}`, `swap in use: ${fmtBytes(st.m.swap_used || 0)}`),
+    st.swapRate == null ? "" : st.swapRate > 100 * MB ? "bad" : st.swapRate > 10 * MB ? "warn" : "ok");
+  g("mv-comp", st.im ? fmtBytes(st.comp) : "…", st.im ? T(`${nf(st.compRatio * 100)} % de la RAM`, `${nf(st.compRatio * 100)}% of RAM`) : "",
+    st.compRatio > 0.35 ? "bad" : st.compRatio > 0.25 ? "warn" : "ok");
+  g("mv-free", lastApps ? fmtBytes(gain) : "…", lastApps ? (cand.length ? T(`${cand.length} appli${cand.length > 1 ? "s" : ""} à fermer sans risque`, `${cand.length} app${cand.length > 1 ? "s" : ""} safe to quit`) : T("rien qui dort en arrière-plan", "nothing idle in background")) : "", "");
+  // conseils
+  const todo = [];
+  if (cand.length) todo.push({ t: T(`Fermer ${cand.length} appli${cand.length > 1 ? "s" : ""} qui ne servent pas (${cand.slice(0, 3).map(a => a.name).join(", ")}${cand.length > 3 ? "…" : ""})`, `Quit ${cand.length} unused app${cand.length > 1 ? "s" : ""} (${cand.slice(0, 3).map(a => a.name).join(", ")}${cand.length > 3 ? "…" : ""})`),
+    s: T(`Gain réel d'environ ${fmtBytes(gain)}, rendu tout de suite.`, `Real gain of about ${fmtBytes(gain)}, freed right away.`), btn: `<button class="primary small" data-memclean>${T("Libérer", "Free up")}</button>` });
+  for (const a of st.leaking) todo.push({ t: T(`Redémarrer ${a.name} : sa mémoire grossit sans arrêt`, `Restart ${a.name}: its memory keeps growing`),
+    s: T("La quitter puis la rouvrir rend toute la mémoire accumulée.", "Quitting and reopening it gives back all the memory it built up."), btn: `<button class="ghost small" data-mquit="${a.pid}">${T("Quitter", "Quit")}</button>` });
+  if (st.level !== "ok") { const big = st.apps.filter(a => a.quittable).sort((a, b) => b.rss - a.rss)[0];
+    if (big && !cand.some(c => c.pid === big.pid)) todo.push({ t: T(`${big.name} est l'appli qui prend le plus (${fmtBytes(big.rss)})`, `${big.name} uses the most (${fmtBytes(big.rss)})`),
+      s: T("Si tu ne t'en sers pas, la fermer soulage le plus. Pense à enregistrer avant.", "If you're not using it, quitting it helps the most. Save your work first."), btn: `<button class="ghost small" data-mquit="${big.pid}">${T("Quitter", "Quit")}</button>` }); }
+  if (st.level === "ok" && (st.m.swap_used || 0) > 1024 * MB) todo.push({ t: T(`Le swap garde ${fmtBytes(st.m.swap_used)} sur le SSD`, `Swap still holds ${fmtBytes(st.m.swap_used)} on the SSD`),
+    s: T("Ce n'est pas grave tant qu'il n'écrit plus. Un redémarrage du Mac le remet à zéro.", "Not a problem while it isn't writing. Restarting the Mac resets it."), btn: "" });
+  if (!todo.length) todo.push({ t: T("Rien à faire : ta mémoire travaille normalement.", "Nothing to do: your memory is working normally."),
+    s: T("Garder des applis ouvertes ne coûte rien tant que la pression reste verte.", "Keeping apps open costs nothing while pressure stays green."), btn: `<button class="ghost small" data-memclean>${T("Libérer quand même…", "Free up anyway…")}</button>` });
+  const html = todo.map(x => `<div class="todo"><div>${esc(x.t)}<small>${esc(x.s)}</small></div>${x.btn}</div>`).join("");
+  const tb = $("#mv-todo"); if (tb.dataset.sig !== html) { tb.dataset.sig = html; tb.innerHTML = html; }
+}
+document.addEventListener("click", e => {
+  const ex = e.target.closest("[data-explain]");
+  if (ex) { const d = $("#ex-" + ex.dataset.explain); if (d) { d.open = true; d.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" }); d.classList.remove("flash"); void d.offsetWidth; d.classList.add("flash"); } return; }
+  if (e.target.closest("[data-memclean]")) { memClean(); return; }
+  const q = e.target.closest("[data-mquit]");
+  if (q && lastApps) quitApp(lastApps.apps.find(a => a.pid === +q.dataset.mquit), false);
+});
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function memClean() {
+  if (!lastApps) await loadApps();
+  const st = memState(); if (!st) return;
+  const cand = cleanCandidates(st);
+  const ok = await modal(T("Libérer de la mémoire", "Free up memory"),
+    (cand.length ? `<p>${T("Ces applis ne travaillent pas en ce moment. Les fermer rend vraiment leur mémoire :", "These apps aren't doing anything right now. Quitting them really gives their memory back:")}</p>
+      <div class="clean-list">${cand.map(a => `<label><input type="checkbox" data-clean="${a.pid}" checked> <span>${esc(a.name)} <small>${esc(a.why)}</small></span><b>${fmtBytes(a.rss)}</b></label>`).join("")}</div>
+      <p class="hint">${T("Chaque appli se ferme normalement et peut te demander d'enregistrer. Rien n'est supprimé.", "Each app quits normally and may ask you to save. Nothing is deleted.")}</p>`
+      : `<p>${T("Aucune appli ne dort en arrière-plan. Celles qui restent sont en train de servir : les fermer te ferait perdre ce que tu fais.", "No app is idle in the background. The others are in use: quitting them would lose what you're doing.")}</p>`)
+    + `<label class="clean-purge"><input type="checkbox" id="clean-purge"> <span>${T("Vider aussi le cache de fichiers", "Also clear the file cache")}
+       <small>${T("Gain visible mais temporaire : macOS le reremplit en quelques minutes. Il demande ton mot de passe.", "Visible but temporary gain: macOS refills it within minutes. It asks for your password.")}</small></span></label>`,
+    [{ label: T("Annuler", "Cancel"), value: false }, { label: T("Libérer", "Free up"), value: true, cls: "primary" }]);
+  if (!ok) return;
+  const pids = $$("[data-clean]").filter(c => c.checked).map(c => +c.dataset.clean);
+  const doPurge = $("#clean-purge").checked;
+  if (!pids.length && !doPurge) return;
+  const before = { used: last.mem.used, press: last.mem.pressure_pct, swap: last.mem.swap_used };
+  const res = $("#mv-result"); res.hidden = false; res.className = "clean-result";
+  res.textContent = T("Fermeture des applis…", "Quitting apps…");
+  let quit = 0;
+  for (const pid of pids) { const r = await post("/api/quit-app", { pid, force: false }); if (r.ok) { quit++; pendingQuit.set(pid, Date.now()); } }
+  // attendre que les applis soient vraiment parties (10 s maxi), puis que la mesure suive
+  for (let i = 0; i < 10 && pids.length; i++) { await sleep(1000); await loadApps(); if (!lastApps.apps.some(a => pids.includes(a.pid))) break; }
+  await sleep(2500);
+  const mid = { used: last.mem.used, press: last.mem.pressure_pct };
+  let purgeTxt = "";
+  if (doPurge) {
+    res.textContent = T("Vidage du cache (macOS demande ton mot de passe)…", "Clearing the cache (macOS asks for your password)…");
+    const r = await post("/api/purge", { confirm: "PURGE" });
+    purgeTxt = r.ok ? T(` Cache vidé : ${fmtBytes(Math.max(0, r.freed))} rendus disponibles pour l'instant.`, ` Cache cleared: ${fmtBytes(Math.max(0, r.freed))} made available for now.`)
+      : T(` Cache non vidé (${r.msg}).`, ` Cache not cleared (${r.msg}).`);
+    await sleep(2000);
+  }
+  const still = lastApps ? lastApps.apps.filter(a => pids.includes(a.pid)).map(a => a.name) : [];
+  const freed = before.used - mid.used;
+  res.className = "clean-result " + (freed > 50 * MB ? "ok" : "");
+  res.innerHTML = `<b>${freed > 50 * MB ? T(`${fmtBytes(freed)} libérés`, `${fmtBytes(freed)} freed`) : T("Peu de mémoire libérée", "Little memory freed")}</b>
+    <span>${T(`Mémoire utilisée : ${fmtBytes(before.used)} → ${fmtBytes(mid.used)}. Pression : ${nf(before.press)} % → ${nf(last.mem.pressure_pct)} %.`, `Memory used: ${fmtBytes(before.used)} → ${fmtBytes(mid.used)}. Pressure: ${nf(before.press)}% → ${nf(last.mem.pressure_pct)}%.`)}
+    ${quit ? T(` ${quit} appli${quit > 1 ? "s" : ""} fermée${quit > 1 ? "s" : ""}.`, ` ${quit} app${quit > 1 ? "s" : ""} quit.`) : ""}${esc(purgeTxt)}
+    ${still.length ? T(` Encore ouverte${still.length > 1 ? "s" : ""} (elle attend peut-être que tu enregistres) : ${esc(still.join(", "))}.`, ` Still open (may be waiting for you to save): ${esc(still.join(", "))}.`) : ""}</span>`;
+  if (freed > 50 * MB) toast(T(`Mémoire libérée : <span class="freed">${fmtBytes(freed)}</span>`, `Memory freed: <span class="freed">${fmtBytes(freed)}</span>`), "ok");
 }
 
 // ---------------------------------------------------------------- navigation
@@ -588,7 +706,7 @@ function render() {
   const bf = $("#batt-fill"); bf.style.width = (bp || 0) + "%"; bf.classList.toggle("charging", !!p.charging);
   bf.style.backgroundColor = bp == null ? C.ink3 : bp <= 10 ? C.red : bp <= 20 ? C.amber : C.teal;
   $("#batt-state").textContent = p.charging ? "En charge." : p.plugged ? "Branché, charge en pause (macOS gère la charge optimisée)." : "Sur batterie.";
-  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s);
+  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s); if (view === "memory") renderVerdict();
   // alertes
   const al = $("#alerts"), sig = JSON.stringify(s.alerts.map(a => a.msg));
   if (al.dataset.sig !== sig) { al.dataset.sig = sig;
@@ -698,6 +816,7 @@ async function loadApps() {
   if (view === "memory") appsTimer = setTimeout(loadApps, 3000);
 }
 function renderApps(r) {
+  lastApps = r;
   const total = last && last.mem.total || 8 * GiB, max = Math.max(...r.apps.map(a => a.rss), 1);
   const alive = new Set(r.apps.map(a => a.pid));
   for (const pid of pendingQuit.keys()) if (!alive.has(pid)) pendingQuit.delete(pid);
@@ -706,7 +825,9 @@ function renderApps(r) {
     const btn = !a.quittable ? `<span class="hint">protégée</span>` : stuck
       ? `<button class="danger small" data-force="${a.pid}">Forcer</button>`
       : `<button class="ghost small" data-quit="${a.pid}" ${pendingQuit.has(a.pid) ? "disabled" : ""}>${pendingQuit.has(a.pid) ? "Fermeture…" : "Quitter"}</button>`;
-    return `<div class="app"><div class="nm">${esc(a.name)}<small>${a.nproc} processus</small></div>
+    const tag = a.active ? `<span class="tag front">${T("au premier plan", "in front")}</span>`
+      : a.cpu < 1 && a.rss >= 250 * 1024 ** 2 ? `<span class="tag idle">${T("endormie", "idle")}</span>` : "";
+    return `<div class="app"><div class="nm">${esc(a.name)}${tag}<small>${T(`${nf(100 * a.rss / total)} % de la RAM · ${a.nproc} processus`, `${nf(100 * a.rss / total)}% of RAM · ${a.nproc} process${a.nproc > 1 ? "es" : ""}`)}</small></div>
       <div class="mbar"><i style="width:${100 * a.rss / max}%"></i></div>
       <div class="num"><b>${fmtBytes(a.rss)}</b></div><div class="num cpu">${nf(a.cpu)} % CPU</div>${btn}</div>`;
   }).join("") : `<p class="empty">Aucune appli ouverte.</p>`;
@@ -738,26 +859,7 @@ async function quitApp(a, force) {
 }
 $("#apps-refresh").addEventListener("click", () => { loadApps(); loadVm(); });
 let idleApps = [];
-$("#apps-idle").addEventListener("click", async () => {
-  const list = idleApps.slice();
-  if (!list.length) return;
-  const total = list.reduce((t, a) => t + a.rss, 0);
-  const ok = await modal(T(`Fermer ${list.length} appli${list.length > 1 ? "s" : ""} endormie${list.length > 1 ? "s" : ""} ?`, `Quit ${list.length} idle app${list.length > 1 ? "s" : ""}?`),
-    `<p>${T("Ces applis sont ouvertes en arrière-plan, ne travaillent pas (moins de 1 % de processeur) et tiennent chacune plus de 250 Mo :",
-            "These apps are open in the background, doing nothing (under 1% CPU), and each holds more than 250 MB:")}</p>
-     <ul>${list.map(a => `<li>${esc(a.name)} · ${fmtBytes(a.rss)}</li>`).join("")}</ul>
-     <p>${T(`Environ ${fmtBytes(total)} à récupérer. Chaque appli se ferme normalement et peut te demander d'enregistrer.`,
-            `About ${fmtBytes(total)} to recover. Each app quits normally and may ask you to save.`)}</p>`,
-    [{ label: "Annuler", value: false }, { label: T("Fermer ces applis", "Quit these apps"), value: true, cls: "primary" }]);
-  if (!ok) return;
-  const before = last ? last.mem.used : null;
-  let done = 0;
-  for (const a of list) { const r = await post("/api/quit-app", { pid: a.pid, force: false }); if (r.ok) { done++; pendingQuit.set(a.pid, Date.now()); } }
-  toast(T(`${done} appli${done > 1 ? "s" : ""} en cours de fermeture.`, `Quitting ${done} app${done > 1 ? "s" : ""}.`), "ok");
-  setTimeout(() => { if (last && before != null) { const freed = before - last.mem.used;
-    if (freed > 50 * 1024 ** 2) toast(`Mémoire libérée : <span class="freed">${fmtBytes(freed)}</span>`, "ok"); } }, 5000);
-  loadApps();
-});
+$("#apps-idle").addEventListener("click", () => memClean());
 
 // ---------------------------------------------------------------- purge (cache disque)
 async function loadVm() {

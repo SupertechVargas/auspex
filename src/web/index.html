@@ -47,6 +47,23 @@
 
     <!-- ================= MÉMOIRE ================= -->
     <section class="view" id="v-memory">
+      <div class="panel verdict" id="mem-verdict">
+        <div class="verdict-head">
+          <span class="verdict-dot" id="mv-dot"></span>
+          <div class="grow"><h2 id="mv-title">Lecture en cours…</h2><p class="hint" id="mv-text"></p></div>
+          <button class="primary big-btn" data-memclean>Libérer de la mémoire</button>
+        </div>
+        <p class="clean-result" id="mv-result" hidden></p>
+        <div class="gauges">
+          <button class="gauge" data-explain="pressure"><span>Pression</span><b id="mv-press">—</b><small id="mv-press-s"></small></button>
+          <button class="gauge" data-explain="swap"><span>Écriture sur le SSD</span><b id="mv-swap">—</b><small id="mv-swap-s"></small></button>
+          <button class="gauge" data-explain="compressed"><span>Compression</span><b id="mv-comp">—</b><small id="mv-comp-s"></small></button>
+          <button class="gauge" data-explain="app"><span>Récupérable en fermant des applis</span><b id="mv-free">—</b><small id="mv-free-s"></small></button>
+        </div>
+        <h3 class="sub">Que faire maintenant</h3>
+        <div id="mv-todo"><p class="empty">—</p></div>
+      </div>
+
       <div class="mem-top">
         <div class="mem-gauge">
           <svg id="pressure-ring" viewBox="0 0 200 200" aria-label="Pression mémoire"></svg>
@@ -84,6 +101,23 @@
         </div>
         <p class="hint">Le seul moyen réel de libérer de la RAM : fermer ce qui en prend. « Quitter » laisse l'appli te demander d'enregistrer, comme depuis le Dock.</p>
         <div class="apps" id="apps"><p class="empty">Chargement…</p></div>
+      </div>
+
+      <div class="panel" id="mem-learn">
+        <div class="panel-head"><h2>Comprendre ta mémoire</h2><span class="hint" style="margin:0">clique sur un sujet</span></div>
+        <p class="hint">Ton Mac a 8 Go de mémoire vive (RAM) : c'est l'espace de travail rapide où vivent les applis ouvertes. Le SSD, lui, est le rangement : plus grand, mais bien plus lent.</p>
+        <div class="explains">
+          <details class="explain" id="ex-pressure"><summary>La pression mémoire</summary><p>C'est le seul chiffre qui dit si ton Mac manque de mémoire. Elle mesure à quel point macOS doit se démener pour trouver de la place : compresser, puis écrire sur le SSD.</p><p>Vert : tout va bien, même si la RAM paraît pleine. Orange : le Mac compresse beaucoup, il tient mais peut ralentir par moments. Rouge : il écrit sur le SSD en continu, tout devient lent.</p><p>Que faire : rien en vert. En orange ou en rouge, ferme l'appli qui prend le plus (souvent un navigateur avec beaucoup d'onglets).</p></details>
+          <details class="explain" id="ex-used"><summary>La RAM utilisée</summary><p>La quantité de mémoire occupée en ce moment. Sur un Mac, elle est presque toujours haute, et c'est voulu : de la mémoire libre est de la mémoire qui ne sert à rien.</p><p>macOS remplit la place libre avec des fichiers récents pour aller plus vite, et la rend dès qu'une appli en a besoin.</p><p>Que faire : ne pas s'y fier seule. Regarde la pression.</p></details>
+          <details class="explain" id="ex-app"><summary>Les applis</summary><p>La mémoire que les applis ont demandée pour travailler : pages web, documents ouverts, images, jeux. C'est la seule partie que tu peux vraiment récupérer.</p><p>Que faire : fermer une appli rend toute sa part. Un navigateur garde chaque onglet en mémoire : fermer les onglets inutiles aide aussi.</p></details>
+          <details class="explain" id="ex-cached"><summary>Le cache de fichiers</summary><p>Des copies de fichiers que tu as ouverts récemment, gardées en mémoire pour les rouvrir instantanément.</p><p>Cette mémoire est disponible : macOS la reprend tout seul dès qu'une appli en a besoin, sans rien ralentir.</p><p>Que faire : rien. La « purge » la vide, mais elle se remplit à nouveau en quelques minutes.</p></details>
+          <details class="explain" id="ex-compressed"><summary>La mémoire compressée</summary><p>Quand la place manque, macOS compresse les données des applis en arrière-plan, comme un fichier zip, au lieu de les écrire sur le SSD. C'est très rapide.</p><p>Un peu de compression est normal. Beaucoup (plus d'un quart de la RAM) veut dire que le Mac est à l'étroit.</p><p>Que faire : si la compression grossit et que le Mac rame, ferme une grosse appli.</p></details>
+          <details class="explain" id="ex-wired"><summary>La mémoire réservée par macOS</summary><p>La mémoire que le cœur de macOS et la puce graphique gardent pour eux. Elle ne peut jamais être déplacée ni compressée.</p><p>Que faire : rien, c'est le prix de fonctionnement du système. Elle grimpe un peu avec un écran externe ou un jeu.</p></details>
+          <details class="explain" id="ex-swap"><summary>Le swap (mémoire sur le SSD)</summary><p>Le dernier recours : quand compresser ne suffit plus, macOS écrit des morceaux de mémoire sur le SSD et les relit plus tard. Le SSD est bien plus lent que la RAM.</p><p>Avoir un peu de swap n'est pas grave : ce qui compte, c'est l'activité. S'il en écrit sans arrêt, le Mac ralentit et le SSD s'use un peu plus.</p><p>Que faire : si l'écriture sur le SSD dure, ferme des applis. Un redémarrage remet le swap à zéro.</p></details>
+          <details class="explain" id="ex-gpu"><summary>La mémoire graphique</summary><p>Sur une puce Apple, le processeur graphique n'a pas de mémoire à lui : il puise dans les mêmes 8 Go. Les jeux, la vidéo et les écrans externes en prennent une part.</p><p>Que faire : fermer un jeu ou une appli 3D rend cette mémoire.</p></details>
+          <details class="explain" id="ex-leak"><summary>Les fuites de mémoire</summary><p>Une appli qui a une fuite demande de la mémoire sans jamais la rendre : sa part grossit d'heure en heure, même si tu ne fais rien de plus.</p><p>Que faire : la quitter et la rouvrir rend tout. Auspex les repère dans « Applis qui grossissent ».</p></details>
+          <details class="explain" id="ex-purge"><summary>Pourquoi « nettoyer la RAM » sert peu</summary><p>Les applis qui promettent de « libérer la RAM » vident surtout le cache de fichiers. Le chiffre baisse, mais macOS le remplit à nouveau aussitôt, et les fichiers se rouvrent plus lentement le temps qu'il se reconstitue.</p><p>Que faire : le seul vrai gain vient de la fermeture des applis qui travaillent pour rien. C'est ce que proposent les boutons de cette page.</p></details>
+        </div>
       </div>
 
       <div class="panel">

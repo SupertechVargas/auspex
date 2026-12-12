@@ -214,7 +214,23 @@ def vm_breakdown() -> dict:
         {"key": "other", "label": "Autre", "bytes": other},
         {"key": "free", "label": "Libre", "bytes": free}],
         "compressed_raw": v.get("Pages stored in compressor", 0),
-        "swapins": v.get("Swapins", 0) // page, "swapouts": v.get("Swapouts", 0) // page}
+        # compteurs cumulés depuis le démarrage, en octets : le fil de lecture en tire un débit
+        "counters": {k: v.get(n, 0) for k, n in (("swapout", "Swapouts"), ("swapin", "Swapins"), ("compress", "Compressions"),
+                                                  ("decompress", "Decompressions"), ("pageout", "Pageouts"), ("pagein", "Pageins"))},
+        "page": page}
+
+
+def rates(prev: dict | None, cur: dict, dt: float) -> dict | None:
+    """Débits en octets par minute entre deux relevés (None au premier relevé ou après un redémarrage)."""
+    if not prev or dt <= 0:
+        return None
+    out = {}
+    for k, v in cur.items():
+        d = v - prev.get(k, 0)
+        if d < 0:
+            return None
+        out[k] = d * 60 / dt
+    return out
 
 
 class GrowthWatch:
@@ -261,6 +277,7 @@ class InventoryReader(threading.Thread):
     def run(self):
         n = 0
         sp, vols, snaps = {}, None, 0
+        prev, prev_t = None, 0.0
         while True:
             try:
                 if n % 3 == 0:          # toutes les 60 s
@@ -270,10 +287,14 @@ class InventoryReader(threading.Thread):
                         self.growth.sample(self.apps_fn().get("apps", []))
                     except Exception:  # noqa: BLE001
                         pass
+                mem = vm_breakdown()
+                now = time.time()
+                mem["rates"] = rates(prev, mem["counters"], now - prev_t)
+                prev, prev_t = mem.pop("counters"), now
                 self.state.set(inv={
                     "ts": time.time(), "pd": read_pd_ports(), "wifi": read_wifi(sp), "bluetooth": read_bluetooth(sp),
                     "displays": read_displays(sp), "power": read_power_settings(sp), "volumes": vols, "snapshots": snaps,
-                    "mem": vm_breakdown(), "growing": self.growth.growing(),
+                    "mem": mem, "growing": self.growth.growing(),
                 })
             except Exception:  # noqa: BLE001
                 pass
