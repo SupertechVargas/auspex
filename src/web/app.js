@@ -598,6 +598,152 @@ async function memClean() {
   if (freed > 50 * MB) toast(T(`Mémoire libérée : <span class="freed">${fmtBytes(freed)}</span>`, `Memory freed: <span class="freed">${fmtBytes(freed)}</span>`), "ok");
 }
 
+// ---------------------------------------------------------------- mémoire : trois façons de la dessiner (à essayer)
+// A : synoptique (flux animés), B : réservoir (cuve par couches), C : instruments (cadrans à aiguille).
+const VIZ_KEY = "auspex-memviz";
+let memViz = ["A", "B", "C"].includes(localStorage.getItem(VIZ_KEY)) ? localStorage.getItem(VIZ_KEY) : "A";
+const SVGNS = "http://www.w3.org/2000/svg";
+const mk = (tag, attrs, parent) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const vz = {};
+function setViz(v, draw = true) {
+  memViz = v; localStorage.setItem(VIZ_KEY, v);
+  $$("#viz-seg button").forEach(b => b.classList.toggle("on", b.dataset.viz === v));
+  $$(".viz").forEach(el => el.hidden = el.dataset.viz !== v);
+  if (draw) renderViz();
+}
+// --- A : synoptique
+(function buildA() {
+  const svg = $("#viz-a-svg"); if (!svg) return;
+  const N = { app: [130, 150], ram: [430, 150], comp: [760, 50], cache: [760, 150], swap: [760, 250] };
+  const ICO = {
+    app: "M-14 -14h12v12h-12zM2 -14h12v12h-12zM-14 2h12v12h-12zM2 2h12v12h-12z",
+    ram: "M-20 -10h40v20h-40zM-12 -10v20M-4 -10v20M4 -10v20M12 -10v20M-20 15h4M16 15h4",
+    comp: "M-10 -12h20M-10 12h20M-6 -12v6l6 6-6 6v6M6 -12v6l-6 6 6 6v6",
+    cache: "M-12 -14h16l8 8v20h-24zM4 -14v8h8",
+    swap: "M-14 -8h28v16h-28zM-8 8v4M8 8v4M-8 0h4",
+  };
+  const curve = (a, b) => `M${a[0] + 44} ${a[1]} C${a[0] + 160} ${a[1]} ${b[0] - 160} ${b[1]} ${b[0] - 38} ${b[1]}`;
+  vz.a = { links: {}, dots: {}, n: {} };
+  const paths = { app: `M${N.app[0] + 40} ${N.app[1]} H${N.ram[0] - 44}`, comp: curve(N.ram, N.comp), cache: curve(N.ram, N.cache), swap: curve(N.ram, N.swap) };
+  for (const k in paths) {
+    const p = mk("path", { class: "link", d: paths[k], id: "vza-" + k }, svg); vz.a.links[k] = p;
+    const g = mk("g", { class: "dots" + (k === "cache" ? " cool" : "") }, svg); vz.a.dots[k] = g;
+    for (let i = 0; i < 2; i++) {
+      const c = mk("circle", { r: 3.5 }, g);
+      const am = mk("animateMotion", { dur: "1.8s", begin: `${i * 0.9}s`, repeatCount: "indefinite" }, c);
+      mk("mpath", { href: "#vza-" + k }, am);
+    }
+  }
+  const lab = { app: "Tes applis", ram: "RAM", comp: "Compressée", cache: "Cache de fichiers", swap: "Swap sur le SSD" };
+  const exp = { app: "app", ram: "used", comp: "compressed", cache: "cached", swap: "swap" };
+  for (const k in N) {
+    const [x, y] = N[k], side = !["app", "ram"].includes(k);
+    const g = mk("g", { class: "vnode", "data-explain": exp[k] }, svg);
+    const c = mk("circle", { class: "node", cx: x, cy: y, r: k === "ram" ? 44 : 38 }, g);
+    mk("path", { class: "ico", d: ICO[k], transform: `translate(${x} ${y})` }, g);
+    const t = mk("text", side ? { x: x + 52, y: y - 16, class: "l", style: "text-anchor:start" } : { x, y: y + 68, class: "l" }, g); t.textContent = lab[k];
+    const w = mk("text", { class: "w", x: side ? x + 52 : x, y: side ? y + 10 : y + 96, style: side ? "text-anchor:start" : "" }, g);
+    const sub = mk("text", { class: "s", x: side ? x + 52 : x, y: side ? y + 30 : y + 116, style: side ? "text-anchor:start" : "" }, g);
+    vz.a.n[k] = { c, w, sub, t };
+  }
+})();
+// --- B : réservoir
+(function buildB() {
+  const svg = $("#viz-b-svg"); if (!svg) return;
+  mk("defs", {}, svg).innerHTML = `<clipPath id="vzb-clip"><rect x="70" y="20" width="150" height="280" rx="24"/></clipPath>`;
+  mk("rect", { x: 70, y: 20, width: 150, height: 280, rx: 24, class: "tank-bg" }, svg);
+  const g = mk("g", { "clip-path": "url(#vzb-clip)" }, svg);
+  vz.b = { layers: {} };
+  for (const k of ["wired", "app", "compressed", "other", "cached"]) vz.b.layers[k] = mk("rect", { x: 70, width: 150, y: 300, height: 0, class: "layer " + k, "data-explain": EXPLAIN_KEY[k] }, g);
+  mk("rect", { x: 70, y: 20, width: 150, height: 280, rx: 24, class: "tank-edge" }, svg);
+  // échelle de pression à droite (vert / orange / rouge)
+  const sc = (f0, f1, cls) => mk("rect", { x: 240, width: 8, y: 300 - 280 * f1, height: 280 * (f1 - f0), rx: 3, class: "zone " + cls }, svg);
+  sc(0, .6, "ok"); sc(.6, .85, "warn"); sc(.85, 1, "bad");
+  vz.b.mark = mk("path", { class: "mark", d: "M0 0 l-12 -7 v14 z" }, svg);
+  vz.b.markT = mk("text", { class: "s", x: 258, y: 0, style: "text-anchor:start" }, svg);
+  const tl = mk("text", { class: "s", x: 244, y: 316 }, svg); tl.textContent = "pression";
+})();
+// --- C : instruments
+const DIALS = [["press", "Pression", "pressure"], ["swap", "Écriture sur le SSD", "swap"], ["comp", "Compression", "compressed"], ["free", "Récupérable", "app"]];
+(function buildC() {
+  const box = $("#viz-c-dials"); if (!box) return;
+  vz.c = {};
+  const R = 70, cx = 100, cy = 96, a0 = -210, a1 = 30;
+  const pt = f => { const a = (a0 + (a1 - a0) * f) * Math.PI / 180; return [cx + R * Math.cos(a), cy + R * Math.sin(a)]; };
+  const arc = (f0, f1) => { const [sx, sy] = pt(f0), [ex, ey] = pt(f1); return `M${sx} ${sy} A${R} ${R} 0 ${(f1 - f0) * 240 > 180 ? 1 : 0} 1 ${ex} ${ey}`; };
+  vz.c.pt = pt;
+  for (const [k, title, ex] of DIALS) {
+    const d = document.createElement("button"); d.className = "dial"; d.dataset.explain = ex;
+    d.innerHTML = `<span>${title}</span>`;
+    const svg = mk("svg", { viewBox: "0 0 200 150" }, d);
+    if (k === "free") mk("path", { d: arc(0, 1), class: "z neutral" }, svg);
+    else { mk("path", { d: arc(0, .6), class: "z ok" }, svg); mk("path", { d: arc(.6, .85), class: "z warn" }, svg); mk("path", { d: arc(.85, 1), class: "z bad" }, svg); }
+    const needle = mk("line", { x1: cx, y1: cy, x2: cx, y2: cy, class: "needle" }, svg);
+    mk("circle", { cx, cy, r: 6, class: "hub" }, svg);
+    const val = mk("text", { x: 100, y: 140, class: "w" }, svg);
+    const note = document.createElement("small"); d.appendChild(note);
+    box.appendChild(d);
+    vz.c[k] = { needle, val, note, f: 0 };
+  }
+})();
+function setDial(k, frac, value, note) {
+  const d = vz.c && vz.c[k]; if (!d) return;
+  frac = Math.max(0, Math.min(1, frac || 0));
+  d.f = REDUCED ? frac : d.f + (frac - d.f) * 0.35;   // l'aiguille glisse doucement vers sa valeur
+  const [x, y] = vz.c.pt(d.f); d.needle.setAttribute("x2", x); d.needle.setAttribute("y2", y);
+  d.val.textContent = value; d.note.textContent = note;
+}
+function renderViz() {
+  const st = memState(); if (!st || !st.im) return;
+  const part = k => (st.im.parts.find(x => x.key === k) || {}).bytes || 0;
+  const total = st.total, swapRate = st.swapRate, cand = cleanCandidates(st), gain = cand.reduce((t, a) => t + a.rss, 0);
+  const used = total - part("free");
+  if (memViz === "A" && vz.a) {
+    const n = vz.a.n, top = st.apps.slice(0, 3).map(a => a.name).join(", ");
+    n.app.w.textContent = fmtBytes(part("app")); n.app.sub.textContent = top || "—";
+    const gib = b => `${nf(b / GiB, 1)} ${U.G}`;
+    n.ram.t.textContent = `RAM · ${Math.round(total / GiB)} ${U.G}`; n.ram.w.textContent = T(`${gib(used)} occupés`, `${gib(used)} in use`);
+    n.ram.sub.textContent = T(`dont ${fmtBytes(part("wired"))} réservés par macOS`, `incl. ${fmtBytes(part("wired"))} reserved by macOS`);
+    n.comp.w.textContent = fmtBytes(part("compressed")); n.comp.sub.textContent = T(`loge ${fmtBytes(st.im.compressed_raw)} de données`, `holds ${fmtBytes(st.im.compressed_raw)} of data`);
+    n.cache.w.textContent = fmtBytes(part("cached")); n.cache.sub.textContent = T("se libère tout seul", "frees itself");
+    n.swap.w.textContent = fmtBytes(st.m.swap_used || 0);
+    n.swap.sub.textContent = swapRate == null ? T("mesure en cours…", "measuring…") : swapRate < MB ? T("écrit en ce moment : rien", "writing now: nothing") : T(`écrit ${fmtBytes(swapRate)}/min`, `writing ${fmtBytes(swapRate)}/min`);
+    const on = { app: part("app") > 0, comp: st.compRatio > 0.02, cache: part("cached") > 0, swap: swapRate != null && swapRate >= MB };
+    for (const k in on) { vz.a.links[k].setAttribute("class", "link" + (on[k] ? (k === "cache" ? " cool" : " on") : "")); vz.a.dots[k].style.display = on[k] && !REDUCED ? "" : "none"; }
+    n.app.c.setAttribute("class", "node on"); n.ram.c.setAttribute("class", "node " + (st.level === "ok" ? "on" : st.level));
+    n.comp.c.setAttribute("class", "node " + (st.compRatio > 0.25 ? "warn" : "")); n.cache.c.setAttribute("class", "node on");
+    n.swap.c.setAttribute("class", "node " + (swapRate > 100 * MB ? "bad" : swapRate > 10 * MB ? "warn" : ""));
+    $("#viz-a-head").textContent = T(`Pression ${nf(st.m.pressure_pct)} %`, `Pressure ${nf(st.m.pressure_pct)}%`);
+  }
+  if (memViz === "B" && vz.b) {
+    let y = 300;
+    for (const k of ["wired", "app", "compressed", "other", "cached"]) {
+      const h = 280 * part(k) / total; y -= h;
+      vz.b.layers[k].setAttribute("y", y); vz.b.layers[k].setAttribute("height", Math.max(0, h));
+    }
+    const f = (st.m.pressure_pct || 0) / 100, my = 300 - 280 * f;
+    vz.b.mark.setAttribute("transform", `translate(238 ${my})`);
+    vz.b.markT.setAttribute("y", my + 4); vz.b.markT.textContent = nf(st.m.pressure_pct) + " %";
+    $("#viz-b-legend").innerHTML = [["cached", T("Cache de fichiers", "File cache"), T("s'écoule tout seul", "drains on its own")],
+      ["compressed", T("Compressée", "Compressed"), T(`${fmtBytes(st.im.compressed_raw)} de données tassées`, `${fmtBytes(st.im.compressed_raw)} of data squeezed`)],
+      ["app", T("Tes applis", "Your apps"), T("se vide en fermant des applis", "empties when you quit apps")],
+      ["wired", T("Réservée par macOS", "Reserved by macOS"), T("fond de cuve, fixe", "fixed, at the bottom")]]
+      .map(([k, l, s]) => `<button class="kpi-b ${k}" data-explain="${EXPLAIN_KEY[k]}"><span>${l}</span><b>${fmtBytes(part(k))}</b><small>${s}</small></button>`).join("");
+  }
+  if (memViz === "C" && vz.c) {
+    const p = st.m.pressure_pct || 0;
+    setDial("press", p / 100, nf(p) + " %", [T("zone verte : tout va bien", "green zone: all good"), T("zone orange : à surveiller", "orange zone: keep an eye on it"), T("zone rouge : ferme une appli", "red zone: quit an app")][st.m.pressure_level ?? 0]);
+    const r = swapRate || 0, rf = r < 10 * MB ? .6 * r / (10 * MB) : r < 100 * MB ? .6 + .25 * (r - 10 * MB) / (90 * MB) : .85 + .15 * Math.min(1, (r - 100 * MB) / (400 * MB));
+    setDial("swap", rf, swapRate == null ? "…" : r < MB ? "0" : fmtBytes(r), swapRate == null ? T("mesure en cours", "measuring") : r < MB ? T("aucune : le SSD est épargné", "none: the SSD is spared") : T("par minute", "per minute"));
+    const cr = st.compRatio;
+    setDial("comp", cr < .25 ? .6 * cr / .25 : cr < .35 ? .6 + .25 * (cr - .25) / .1 : .85 + .15 * Math.min(1, (cr - .35) / .15), nf(cr * 100) + " %",
+      cr < .25 ? T("un peu, c'est normal", "a little, that's normal") : T("beaucoup : le Mac est à l'étroit", "a lot: the Mac is cramped"));
+    setDial("free", total ? gain / total : 0, fmtBytes(gain), cand.length ? T(`${cand.length} appli${cand.length > 1 ? "s" : ""} à fermer`, `${cand.length} app${cand.length > 1 ? "s" : ""} to quit`) : T("rien ne dort en arrière-plan", "nothing idle in background"));
+  }
+}
+$$("#viz-seg button").forEach(b => b.addEventListener("click", () => setViz(b.dataset.viz)));
+setViz(memViz, false);   // « last » n'existe pas encore au chargement
+
 // ---------------------------------------------------------------- navigation
 const TITLES = { overview: "Vue d'ensemble", memory: "Mémoire et applis", storage: "Stockage", network: "Réseau", energy: "Énergie et capteurs", power: "Alimentation et ports", history: "Historique", diag: "Diagnostic", checkup: "Bilan de santé", tools: "Outils de maintenance", settings: "Réglages" };
 let view = "overview";
@@ -706,7 +852,7 @@ function render() {
   const bf = $("#batt-fill"); bf.style.width = (bp || 0) + "%"; bf.classList.toggle("charging", !!p.charging);
   bf.style.backgroundColor = bp == null ? C.ink3 : bp <= 10 ? C.red : bp <= 20 ? C.amber : C.teal;
   $("#batt-state").textContent = p.charging ? "En charge." : p.plugged ? "Branché, charge en pause (macOS gère la charge optimisée)." : "Sur batterie.";
-  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s); if (view === "memory") renderVerdict();
+  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s); if (view === "memory") { renderVerdict(); renderViz(); }
   // alertes
   const al = $("#alerts"), sig = JSON.stringify(s.alerts.map(a => a.msg));
   if (al.dataset.sig !== sig) { al.dataset.sig = sig;

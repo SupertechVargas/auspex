@@ -629,3 +629,47 @@ main { padding: 22px 32px 90px; min-width: 0; }
 .clean-purge { grid-template-columns: auto 1fr; margin-top: 12px; }
 .clean-purge small { display: block; margin: 2px 0 0; }
 @media (max-width: 700px) { .verdict-head { flex-wrap: wrap; } }
+
+/* --- page Mémoire : trois styles à essayer --- */
+#mem-viz .seg { display: inline-flex; background: var(--sunk); border-radius: 10px; padding: 3px; gap: 2px; }
+#mem-viz .seg button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 8px; font-size: 12.5px; color: var(--ink-2); }
+#mem-viz .seg button.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+#mem-viz .seg button:focus-visible { outline: 2px solid var(--cobalt); }
+.memflow { width: 100%; max-width: 980px; height: auto; display: block; margin: 0 auto; }
+.memflow .node { fill: var(--sunk); stroke: var(--line); stroke-width: 1.5; transition: stroke .3s; }
+.memflow .node.on { stroke: var(--teal); } .memflow .node.warn { stroke: var(--amber); } .memflow .node.bad { stroke: var(--red); }
+.memflow .link { stroke: var(--line); stroke-width: 4; stroke-linecap: round; fill: none; transition: stroke .3s; }
+.memflow .link.on { stroke: color-mix(in srgb, var(--amber) 40%, var(--line)); }
+.memflow .link.cool { stroke: color-mix(in srgb, var(--teal) 35%, var(--line)); }
+.memflow .dots { fill: var(--amber); } .memflow .dots.cool { fill: var(--teal); }
+.memflow .ico { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.memflow .vnode { cursor: pointer; }
+.memflow .vnode:hover .node { stroke-width: 2.5; }
+.memflow text { font: 600 13px var(--font); fill: var(--ink); text-anchor: middle; }
+.memflow text.w { font: 300 24px var(--font-d); }
+.memflow text.s { font-weight: 400; font-size: 11.5px; fill: var(--ink-2); }
+.tank-row { display: grid; grid-template-columns: 320px 1fr; gap: 24px; align-items: center; margin-top: 10px; }
+.tank { width: 100%; height: auto; }
+.tank .tank-bg { fill: var(--sunk); } .tank .tank-edge { fill: none; stroke: var(--line); stroke-width: 2; }
+.tank .layer { transition: y .6s ease-out, height .6s ease-out; cursor: pointer; }
+.tank .layer.wired { fill: var(--gpu); } .tank .layer.app { fill: var(--cobalt); } .tank .layer.compressed { fill: var(--amber); }
+.tank .layer.other { fill: var(--ink-3); } .tank .layer.cached { fill: var(--teal); opacity: .7; }
+.tank .zone.ok { fill: color-mix(in srgb, var(--teal) 55%, transparent); } .tank .zone.warn { fill: color-mix(in srgb, var(--amber) 60%, transparent); } .tank .zone.bad { fill: color-mix(in srgb, var(--red) 60%, transparent); }
+.tank .mark { fill: var(--ink); transition: transform .6s ease-out; }
+.tank text { font: 12px var(--font); fill: var(--ink-2); text-anchor: middle; }
+.kpis-b { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.kpi-b { all: unset; cursor: pointer; background: var(--sunk); border-radius: 12px; padding: 12px 14px; border-left: 4px solid var(--line); display: grid; gap: 2px; }
+.kpi-b span { font-size: 12px; color: var(--ink-2); } .kpi-b b { font: 300 26px var(--font-d); } .kpi-b small { font-size: 11.5px; color: var(--ink-3); }
+.kpi-b.cached { border-color: var(--teal); } .kpi-b.compressed { border-color: var(--amber); } .kpi-b.app { border-color: var(--cobalt); } .kpi-b.wired { border-color: var(--gpu); }
+.dials { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 12px; }
+.dial { all: unset; cursor: pointer; background: var(--sunk); border-radius: 14px; padding: 14px 12px; text-align: center; display: grid; gap: 2px; }
+.dial:focus-visible, .kpi-b:focus-visible { outline: 2px solid var(--cobalt); }
+.dial span { font-size: 12.5px; color: var(--ink-2); } .dial small { font-size: 11.5px; color: var(--ink-3); }
+.dial svg { width: 100%; height: auto; }
+.dial .z { fill: none; stroke-width: 10; } .dial .z.ok { stroke: color-mix(in srgb, var(--teal) 45%, var(--sunk)); }
+.dial .z.warn { stroke: color-mix(in srgb, var(--amber) 45%, var(--sunk)); } .dial .z.bad { stroke: color-mix(in srgb, var(--red) 45%, var(--sunk)); }
+.dial .z.neutral { stroke: color-mix(in srgb, var(--cobalt) 40%, var(--sunk)); }
+.dial .needle { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; transition: x2 .4s, y2 .4s; }
+.dial .hub { fill: var(--ink); }
+.dial text.w { font: 300 26px var(--font-d); fill: var(--ink); text-anchor: middle; }
+@media (max-width: 800px) { .tank-row { grid-template-columns: 1fr; } }

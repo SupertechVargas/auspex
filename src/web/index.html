@@ -64,6 +64,29 @@
         <div id="mv-todo"><p class="empty">—</p></div>
       </div>
 
+      <div class="panel" id="mem-viz">
+        <div class="panel-head"><h2>Ta mémoire en image</h2>
+          <div class="seg" id="viz-seg" role="tablist" aria-label="Style d'affichage">
+            <button data-viz="A">Synoptique</button><button data-viz="B">Réservoir</button><button data-viz="C">Instruments</button>
+          </div></div>
+        <div class="viz" data-viz="A">
+          <p class="hint" id="viz-a-head" style="text-align:right;max-width:none"></p>
+          <svg id="viz-a-svg" class="memflow" viewBox="0 0 1000 300" role="img" aria-label="Flux de la mémoire"></svg>
+          <p class="hint">Les points montrent où la mémoire circule : des applis vers la RAM, puis vers la compression, le cache ou le SSD. Un tuyau gris est au repos. Clique sur un rond pour savoir ce qu'il veut dire.</p>
+        </div>
+        <div class="viz" data-viz="B" hidden>
+          <div class="tank-row">
+            <svg id="viz-b-svg" class="tank" viewBox="0 0 320 330" role="img" aria-label="Niveau de la mémoire"></svg>
+            <div><div class="kpis-b" id="viz-b-legend"></div>
+              <p class="hint">La cuve, c'est tes 8 Go. Chaque couleur est une couche. Le vert du haut (cache) s'écoule tout seul quand il faut de la place. La flèche à droite montre la pression : tant qu'elle reste dans le vert, tout va bien.</p></div>
+          </div>
+        </div>
+        <div class="viz" data-viz="C" hidden>
+          <div class="dials" id="viz-c-dials"></div>
+          <p class="hint">Comme sur un pupitre : chaque aiguille a sa zone verte, orange et rouge. Clique sur un cadran pour savoir ce qu'il mesure et quoi faire.</p>
+        </div>
+      </div>
+
       <div class="mem-top">
         <div class="mem-gauge">
           <svg id="pressure-ring" viewBox="0 0 200 200" aria-label="Pression mémoire"></svg>

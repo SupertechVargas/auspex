@@ -284,6 +284,18 @@
     "Les applis qui promettent de « libérer la RAM » vident surtout le cache de fichiers. Le chiffre baisse, mais macOS le remplit à nouveau aussitôt, et les fichiers se rouvrent plus lentement le temps qu'il se reconstitue.": "Apps that promise to \"free RAM\" mostly empty the file cache. The number drops, but macOS refills it right away, and files reopen more slowly until it's rebuilt.",
     "Que faire : le seul vrai gain vient de la fermeture des applis qui travaillent pour rien. C'est ce que proposent les boutons de cette page.": "What to do: the only real gain comes from quitting apps that work for nothing. That's what the buttons on this page offer.",
     "protégée": "protected",
+    "Ta mémoire en image": "Your memory at a glance",
+    "Synoptique": "Flow",
+    "Réservoir": "Tank",
+    "Instruments": "Gauges",
+    "Tes applis": "Your apps",
+    "RAM": "RAM",
+    "Swap sur le SSD": "Swap on the SSD",
+    "pression": "pressure",
+    "Récupérable": "Recoverable",
+    "Les points montrent où la mémoire circule : des applis vers la RAM, puis vers la compression, le cache ou le SSD. Un tuyau gris est au repos. Clique sur un rond pour savoir ce qu'il veut dire.": "The dots show where memory flows: from apps into RAM, then to compression, the cache or the SSD. A grey pipe is idle. Click a circle to learn what it means.",
+    "La cuve, c'est tes 8 Go. Chaque couleur est une couche. Le vert du haut (cache) s'écoule tout seul quand il faut de la place. La flèche à droite montre la pression : tant qu'elle reste dans le vert, tout va bien.": "The tank is your 8 GB. Each colour is a layer. The green on top (cache) drains on its own when room is needed. The arrow on the right shows pressure: while it stays in the green, all is well.",
+    "Comme sur un pupitre : chaque aiguille a sa zone verte, orange et rouge. Clique sur un cadran pour savoir ce qu'il mesure et quoi faire.": "Like on a control panel: each needle has a green, orange and red zone. Click a gauge to learn what it measures and what to do.",
   };
   // Textes avec une valeur variable : [expression, remplacement]
   const PATTERNS = [
