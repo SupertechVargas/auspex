@@ -673,3 +673,8 @@ main { padding: 22px 32px 90px; min-width: 0; }
 .dial .hub { fill: var(--ink); }
 .dial text.w { font: 300 26px var(--font-d); fill: var(--ink); text-anchor: middle; }
 @media (max-width: 800px) { .tank-row { grid-template-columns: 1fr; } }
+
+/* --- schémas synoptiques (Stockage, Énergie) --- */
+.memflow .dot { fill: var(--amber); } .memflow .dot.cool { fill: var(--cobalt); }
+.memflow .link.sys { stroke: color-mix(in srgb, var(--gpu) 40%, var(--line)); }
+.memflow .link { transition: stroke .3s, stroke-width .6s; }

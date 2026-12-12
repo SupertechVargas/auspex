@@ -228,7 +228,7 @@ const net = { gwOk: null, inetOk: null, inBps: 0, outBps: 0, pk: [] };
   const nodes = [[90, "Ce Mac", "M"], [380, "Box", "B"], [670, "Internet", "I"]];
   net.l1 = svgEl("line", { class: "link", x1: 130, y1: 62, x2: 340, y2: 62 }, svg);
   net.l2 = svgEl("line", { class: "link", x1: 420, y1: 62, x2: 630, y2: 62 }, svg);
-  net.ms1 = svgEl("text", { class: "ms", x: 235, y: 44 }, svg); net.ms2 = svgEl("text", { class: "ms", x: 525, y: 44 }, svg);
+  net.ms1 = svgEl("text", { class: "ms", x: 235, y: 44 }, svg); net.wifiT = svgEl("text", { class: "s", x: 235, y: 86 }, svg); net.ms2 = svgEl("text", { class: "ms", x: 525, y: 44 }, svg);
   net.n = nodes.map(([x, label, k]) => {
     const c = svgEl("circle", { class: "node", cx: x, cy: 62, r: 38 }, svg);
     const ico = { M: "M-14 -9h28v18h-28zM-19 13h38", B: "M-15 2h30v10h-30zM-9 -12v14M9 -12v14M-4 7h.01", I: "M0 -15a15 15 0 1 0 .01 0M-15 0h30M0 -15c-6 8-6 22 0 30M0 -15c6 8 6 22 0 30" }[k];
@@ -598,6 +598,119 @@ async function memClean() {
   if (freed > 50 * MB) toast(T(`Mémoire libérée : <span class="freed">${fmtBytes(freed)}</span>`, `Memory freed: <span class="freed">${fmtBytes(freed)}</span>`), "ok");
 }
 
+// ---------------------------------------------------------------- schémas « synoptique » (même principe que la page Énergie)
+// Des ronds reliés par des tuyaux ; des points y circulent, d'autant plus nombreux que le flux est fort.
+const syns = [];
+function synoptic(svg, view, N, L) {
+  const s = { view, n: {}, links: {}, st: {}, dots: [] };
+  const curve = (a, b) => { const dx = (b.x - a.x) * 0.45; return `M${a.x + a.r + 4} ${a.y} C${a.x + dx} ${a.y} ${b.x - dx} ${b.y} ${b.x - b.r - 4} ${b.y}`; };
+  for (const k in L) { const [a, b] = L[k]; s.links[k] = svgEl("path", { class: "link", d: curve(N[a], N[b]) }, svg); }
+  s.layer = svgEl("g", {}, svg);
+  for (const k in N) {
+    const o = N[k], g = svgEl("g", { class: "vnode" }, svg);
+    const c = svgEl("circle", { class: "node", cx: o.x, cy: o.y, r: o.r }, g);
+    svgEl("path", { class: "ico", d: o.ico, transform: `translate(${o.x} ${o.y})` }, g);
+    const tx = o.side === "right" ? o.x + o.r + 14 : o.side === "left" ? o.x - o.r - 14 : o.x;
+    const anchor = o.side === "right" ? "start" : o.side === "left" ? "end" : "middle";
+    const ys = o.side ? [o.y - 16, o.y + 10, o.y + 30] : [o.y + o.r + 22, o.y + o.r + 50, o.y + o.r + 70];
+    const t = svgEl("text", { x: tx, y: ys[0], style: `text-anchor:${anchor}` }, g); t.textContent = o.label;
+    const w = svgEl("text", { class: "w", x: tx, y: ys[1], style: `text-anchor:${anchor}` }, g);
+    const sub = svgEl("text", { class: "s", x: tx, y: ys[2], style: `text-anchor:${anchor}` }, g);
+    s.n[k] = { c, t, w, sub };
+  }
+  syns.push(s);
+  return s;
+}
+// un flux de points sur un tuyau : rate = points par seconde, rev = sens inverse, cool = couleur froide
+function synStream(s, id, link, rate, rev = false, cool = false) { s.st[id] = { link, rate: REDUCED ? 0 : Math.min(6, Math.max(0, rate || 0)), rev, cool }; }
+function synFrame(s, dt) {
+  for (const id in s.st) {
+    const x = s.st[id];
+    if (x.rate > 0 && Math.random() < x.rate * dt) {
+      const p = s.links[x.link];
+      s.dots.push({ p, len: p.getTotalLength(), t: 0, rev: x.rev, el: svgEl("circle", { class: "dot" + (x.cool ? " cool" : ""), r: 3.4 }, s.layer) });
+    }
+  }
+  s.dots = s.dots.filter(d => {
+    d.t += dt * 0.8;
+    if (d.t >= 1) { d.el.remove(); return false; }
+    const pt = d.p.getPointAtLength(d.len * (d.rev ? 1 - d.t : d.t));
+    d.el.setAttribute("cx", pt.x); d.el.setAttribute("cy", pt.y); return true;
+  });
+}
+const synBusy = () => syns.some(s => s.view === view && (s.dots.length > 0 || Object.values(s.st).some(x => x.rate > 0)));
+const ioRate = bps => bps > 1e5 ? Math.log10(bps) - 4 : 0;       // 1 Mo/s ≈ 2 points/s, 100 Mo/s ≈ 4
+const wRate = w => w > 0.05 ? 0.5 + w * 1.2 : 0;                   // watts → points/s
+
+// --- Stockage : où va ton SSD
+const synDisk = $("#syn-disk") && synoptic($("#syn-disk"), "storage", {
+  apps: { x: 130, y: 150, r: 40, label: "Tes applis", ico: "M-14 -14h12v12h-12zM2 -14h12v12h-12zM-14 2h12v12h-12zM2 2h12v12h-12z" },
+  ssd: { x: 430, y: 150, r: 46, label: "SSD", ico: "M-18 -12h36v24h-36zM-12 -6h8M-12 0h8M-12 6h8M4 -6h8v12h-8z" },
+  data: { x: 760, y: 50, r: 36, side: "right", label: "Tes données et tes applis", ico: "M-14 -10h10l4 4h14v16h-28z" },
+  sys: { x: 760, y: 150, r: 36, side: "right", label: "macOS et système", ico: "M-12 -12h24v24h-24zM-6 -6h12v12h-12z" },
+  free: { x: 760, y: 250, r: 36, side: "right", label: "Place libre", ico: "M-14 -10h28v20h-28zM-6 0h12" },
+}, { io: ["apps", "ssd"], data: ["ssd", "data"], sys: ["ssd", "sys"], free: ["ssd", "free"] });
+function renderSynDisk(s) {
+  if (!synDisk) return;
+  const d = s.disk || {}, n = synDisk.n, r = d.read_bps || 0, w = d.write_bps || 0;
+  synStream(synDisk, "read", "io", ioRate(r), true, true);
+  synStream(synDisk, "write", "io", ioRate(w));
+  synDisk.links.io.setAttribute("class", "link" + (r + w > 1e5 ? " on" : ""));
+  n.apps.c.setAttribute("class", "node on");
+  n.apps.w.textContent = r + w > 1e6 ? T("au travail", "busy") : T("au calme", "quiet");
+  n.apps.sub.textContent = T(`lecture ${fmtRate(r)} · écriture ${fmtRate(w)}`, `read ${fmtRate(r)} · write ${fmtRate(w)}`);
+  const v = (s.inv || {}).volumes;
+  if (!v || !v.total) return;
+  const data = (v.volumes.find(x => x.role === "Data") || {}).used || 0, pre = (v.volumes.find(x => x.role === "Preboot") || {}).used || 0;
+  const sys = v.volumes.filter(x => x.role !== "Data").reduce((t, x) => t + (x.used || 0), 0), used = v.total - v.free, ff = v.free / v.total;
+  n.ssd.t.textContent = `SSD · ${Math.round(v.total / 1e9)} ${U.G}`;
+  n.ssd.w.textContent = T(`${fmtBytes(used)} utilisés`, `${fmtBytes(used)} used`);
+  n.ssd.sub.textContent = T(`plein à ${nf(100 * used / v.total)} %`, `${nf(100 * used / v.total)}% full`);
+  n.ssd.c.setAttribute("class", "node " + (ff > 0.2 ? "on" : ff > 0.1 ? "warn" : "bad"));
+  n.data.w.textContent = fmtBytes(data); n.data.sub.textContent = T("ce que l'analyse peut nettoyer", "what the scan can clean");
+  n.sys.w.textContent = fmtBytes(sys); n.sys.sub.textContent = pre ? T(`dont démarrage (Preboot) ${fmtBytes(pre)}`, `incl. startup (Preboot) ${fmtBytes(pre)}`) : T("géré par macOS", "managed by macOS");
+  n.free.w.textContent = fmtBytes(v.free);
+  n.free.sub.textContent = ff > 0.2 ? T("de la marge", "plenty of room") : ff > 0.1 ? T("ça se resserre", "getting tight") : T("presque plein : fais le ménage", "almost full: clean up");
+  n.free.c.setAttribute("class", "node " + (ff > 0.2 ? "on" : ff > 0.1 ? "warn" : "bad"));
+  n.data.c.setAttribute("class", "node on"); n.sys.c.setAttribute("class", "node");
+  // l'épaisseur des tuyaux suit la place occupée
+  for (const [k, b, cls] of [["data", data, " on"], ["sys", sys, " sys"], ["free", v.free, " cool"]]) {
+    synDisk.links[k].setAttribute("class", "link" + cls); synDisk.links[k].style.strokeWidth = (3 + 12 * b / v.total).toFixed(1);
+  }
+  $("#syn-disk-head").textContent = T(`${fmtBytes(v.free)} libres`, `${fmtBytes(v.free)} free`);
+}
+
+// --- Énergie et capteurs : où part l'énergie de la puce
+const synChip = $("#syn-chip") && synoptic($("#syn-chip"), "energy", {
+  cpu: { x: 250, y: 50, r: 32, side: "left", label: "Processeur (CPU)", ico: "M-10 -10h20v20h-20zM-5 -5h10v10h-10zM-10 -4h-4M-10 4h-4M10 -4h4M10 4h4M-4 -10v-4M4 -10v-4M-4 10v4M4 10v4" },
+  gpu: { x: 250, y: 150, r: 32, side: "left", label: "Graphisme (GPU)", ico: "M-14 -9h28v18h-28zM-8 -3h6v6h-6zM3 -3h5M3 3h5" },
+  oth: { x: 250, y: 250, r: 32, side: "left", label: "Mémoire et Neural Engine", ico: "M-14 -7h28v14h-28zM-8 -7v14M-2 -7v14M4 -7v14M10 -7v14" },
+  chip: { x: 500, y: 150, r: 44, label: "Puce M2", ico: "M-13 -13h26v26h-26zM-7 -7h14v14h-14zM-13 -5h-5M-13 5h-5M13 -5h5M13 5h5M-5 -13v-5M5 -13v-5M-5 13v5M5 13v5" },
+  heat: { x: 700, y: 150, r: 38, label: "Chaleur", ico: "M-3 -14a3 3 0 0 1 6 0v14a7 7 0 1 1 -6 0zM0 -4v10" },
+  fan: { x: 890, y: 150, r: 38, label: "Ventilateur", ico: "M0 0c-2 -6 0 -13 6 -14c2 5 -1 10 -6 14zM0 0c6 -2 13 0 14 6c-5 2 -10 -1 -14 -6zM0 0c2 6 0 13 -6 14c-2 -5 1 -10 6 -14zM0 0c-6 2 -13 0 -14 -6c5 -2 10 1 14 6z" },
+}, { cpu: ["cpu", "chip"], gpu: ["gpu", "chip"], oth: ["oth", "chip"], heat: ["chip", "heat"], fan: ["heat", "fan"] });
+function renderSynChip(s) {
+  if (!synChip) return;
+  const p = s.power || {}, n = synChip.n, tc = (s.temp || {}).cpu, fan = (s.fans || [])[0];
+  const oth = (p.ram || 0) + (p.ane || 0), w2 = v => v == null ? "—" : nf(v, 2) + " W";
+  n.cpu.w.textContent = w2(p.cpu); n.gpu.w.textContent = w2(p.gpu); n.oth.w.textContent = w2(oth);
+  n.cpu.sub.textContent = T("calculs, applis", "computing, apps"); n.gpu.sub.textContent = T("écran, vidéo, jeux", "display, video, games"); n.oth.sub.textContent = T("RAM et IA intégrée", "RAM and built-in AI");
+  n.chip.w.textContent = fmtW(p.chip);
+  n.chip.sub.textContent = T(`machine entière ${fmtW(p.sys)}`, `whole machine ${fmtW(p.sys)}`);
+  n.heat.w.textContent = tc == null ? "—" : `${nf(tc)} °C`;
+  n.heat.sub.textContent = tc == null ? "" : tc < 70 ? T("au frais", "cool") : tc < 90 ? T("chaud, normal en plein travail", "warm, normal under load") : T("très chaud : le Mac va ralentir", "very hot: the Mac will slow down");
+  n.fan.w.textContent = !fan ? "—" : fan.rpm ? `${nf(fan.rpm)} tr/min` : T("à l'arrêt", "stopped");
+  n.fan.sub.textContent = !fan ? T("aucun détecté", "none detected") : fan.rpm ? T(`${nf(100 * fan.rpm / (fan.max_rpm || 1))} % du maximum`, `${nf(100 * fan.rpm / (fan.max_rpm || 1))}% of max`) : T("refroidi sans bruit", "cooled silently");
+  for (const k of ["cpu", "gpu", "oth"]) { const v = k === "oth" ? oth : p[k]; synStream(synChip, k, k, wRate(v)); synChip.links[k].setAttribute("class", "link" + (v > 0.05 ? " on" : "")); n[k].c.setAttribute("class", "node" + (v > 0.05 ? " on" : "")); }
+  synStream(synChip, "heat", "heat", wRate(p.chip)); synChip.links.heat.setAttribute("class", "link" + (p.chip > 0.05 ? " on" : ""));
+  const fr = fan && fan.rpm ? fan.rpm / (fan.max_rpm || 1) : 0;
+  synStream(synChip, "fan", "fan", fr ? 1 + fr * 5 : 0, false, true); synChip.links.fan.setAttribute("class", "link" + (fr ? " cool" : ""));
+  n.chip.c.setAttribute("class", "node on");
+  n.heat.c.setAttribute("class", "node " + (tc == null ? "" : tc < 70 ? "on" : tc < 90 ? "warn" : "bad"));
+  n.fan.c.setAttribute("class", "node" + (fr ? " on" : ""));
+  $("#syn-chip-head").textContent = tc == null ? "" : T(`Processeur à ${nf(tc)} °C`, `CPU at ${nf(tc)} °C`);
+}
+
 // ---------------------------------------------------------------- mémoire : trois façons de la dessiner (à essayer)
 // A : synoptique (flux animés), B : réservoir (cuve par couches), C : instruments (cadrans à aiguille).
 const VIZ_KEY = "auspex-memviz";
@@ -630,7 +743,7 @@ function setViz(v, draw = true) {
     const g = mk("g", { class: "dots" + (k === "cache" ? " cool" : "") }, svg); vz.a.dots[k] = g;
     for (let i = 0; i < 2; i++) {
       const c = mk("circle", { r: 3.5 }, g);
-      const am = mk("animateMotion", { dur: "1.8s", begin: `${i * 0.9}s`, repeatCount: "indefinite" }, c);
+      const am = mk("animateMotion", { dur: "1.8s", begin: `${-i * 0.9}s`, repeatCount: "indefinite" }, c);
       mk("mpath", { href: "#vza-" + k }, am);
     }
   }
@@ -835,6 +948,8 @@ function render() {
   net.l1.setAttribute("class", "link " + (net.gwOk ? "ok" : "bad")); net.l2.setAttribute("class", "link " + (net.inetOk ? "ok" : "bad"));
   net.ms1.textContent = net.gwOk ? nf(gw.ms, 1) + " ms" : "pas de réponse"; net.ms1.setAttribute("class", "ms" + (net.gwOk ? "" : " bad"));
   net.ms2.textContent = net.inetOk ? nf(inet.ms) + " ms" : "pas de réponse"; net.ms2.setAttribute("class", "ms" + (net.inetOk ? "" : " bad"));
+  const wf = (s.inv || {}).wifi, QEN = { excellente: "excellent", bonne: "good", moyenne: "fair", faible: "weak" };
+  net.wifiT.textContent = wf && wf.connected ? T(`Wi-Fi ${nf(wf.band_ghz, 1)} GHz · réception ${wf.quality}`, `Wi-Fi ${nf(wf.band_ghz, 1)} GHz · ${QEN[wf.quality] || wf.quality} signal`) : "";
   const diag = $("#net-diag");
   if (!n.gateway) { diag.textContent = "Le Mac n'est connecté à aucun réseau : vérifie le Wi-Fi ou le câble."; diag.className = "diag bad"; }
   else if (!net.inetOk && net.gwOk) { diag.textContent = "La box répond mais pas Internet : le souci vient de la box ou du fournisseur, pas du Mac."; diag.className = "diag bad"; }
@@ -852,7 +967,7 @@ function render() {
   const bf = $("#batt-fill"); bf.style.width = (bp || 0) + "%"; bf.classList.toggle("charging", !!p.charging);
   bf.style.backgroundColor = bp == null ? C.ink3 : bp <= 10 ? C.red : bp <= 20 ? C.amber : C.teal;
   $("#batt-state").textContent = p.charging ? "En charge." : p.plugged ? "Branché, charge en pause (macOS gère la charge optimisée)." : "Sur batterie.";
-  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s); if (view === "memory") { renderVerdict(); renderViz(); }
+  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s); renderSynDisk(s); renderSynChip(s); if (view === "memory") { renderVerdict(); renderViz(); }
   // alertes
   const al = $("#alerts"), sig = JSON.stringify(s.alerts.map(a => a.msg));
   if (al.dataset.sig !== sig) { al.dataset.sig = sig;
@@ -934,7 +1049,7 @@ function kick() { if (!rafOn) { rafOn = true; prevT = performance.now(); request
 function animating() {
   return tweens.size > 0 || Auspex.busy() ||
     (view === "network" && (net.pk.length > 0 || (net.gwOk && net.inetOk))) ||
-    (view === "power" && (flow.dots.length > 0 || flow.pin > 0.3 || flow.sys > 0.3));
+    (view === "power" && (flow.dots.length > 0 || flow.pin > 0.3 || flow.sys > 0.3)) || synBusy();
 }
 function frame(t) {
   if (t - prevT < 38) { requestAnimationFrame(frame); return; }   // ~25 images/s suffisent
@@ -945,6 +1060,7 @@ function frame(t) {
   for (const [el, tw] of tweens) { el.textContent = tw.fmt ? tw.fmt(tw.val()) : nf(tw.val(), tw.dec); if (performance.now() - tw.t0 > 380) tweens.delete(el), el.textContent = tw.fmt ? tw.fmt(tw.to) : nf(tw.to, tw.dec); }
   if (view === "network") netFrame(dt);
   if (view === "power") flowFrame(dt);
+  for (const sy of syns) if (sy.view === view) synFrame(sy, dt);
   if (!REDUCED && !document.hidden && (dirty || animating())) requestAnimationFrame(frame); else rafOn = false;
 }
 kick();

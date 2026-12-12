@@ -296,6 +296,18 @@
     "Les points montrent où la mémoire circule : des applis vers la RAM, puis vers la compression, le cache ou le SSD. Un tuyau gris est au repos. Clique sur un rond pour savoir ce qu'il veut dire.": "The dots show where memory flows: from apps into RAM, then to compression, the cache or the SSD. A grey pipe is idle. Click a circle to learn what it means.",
     "La cuve, c'est tes 8 Go. Chaque couleur est une couche. Le vert du haut (cache) s'écoule tout seul quand il faut de la place. La flèche à droite montre la pression : tant qu'elle reste dans le vert, tout va bien.": "The tank is your 8 GB. Each colour is a layer. The green on top (cache) drains on its own when room is needed. The arrow on the right shows pressure: while it stays in the green, all is well.",
     "Comme sur un pupitre : chaque aiguille a sa zone verte, orange et rouge. Clique sur un cadran pour savoir ce qu'il mesure et quoi faire.": "Like on a control panel: each needle has a green, orange and red zone. Click a gauge to learn what it measures and what to do.",
+    "Où va ton SSD": "Where your SSD goes",
+    "SSD": "SSD",
+    "macOS et système": "macOS and system",
+    "Place libre": "Free space",
+    "Les points montrent ce que tes applis lisent (en bleu) et écrivent (en orange) sur le SSD. À droite, l'épaisseur de chaque tuyau suit la place qu'il prend.": "The dots show what your apps read (blue) and write (orange) on the SSD. On the right, each pipe's thickness follows the space it takes.",
+    "Où part l'énergie de la puce": "Where the chip's energy goes",
+    "Processeur (CPU)": "Processor (CPU)",
+    "Graphisme (GPU)": "Graphics (GPU)",
+    "Mémoire et Neural Engine": "Memory and Neural Engine",
+    "Puce M2": "M2 chip",
+    "Chaleur": "Heat",
+    "Chaque partie de la puce consomme de l'énergie, qui devient de la chaleur, puis le ventilateur l'évacue. Plus il y a de points, plus ça consomme. Au repos, presque rien ne circule : c'est normal.": "Each part of the chip uses energy, which turns into heat, and the fan carries it away. The more dots, the more it uses. At rest almost nothing flows: that's normal.",
   };
   // Textes avec une valeur variable : [expression, remplacement]
   const PATTERNS = [

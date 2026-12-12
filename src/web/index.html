@@ -176,6 +176,12 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head"><h2>Où va ton SSD</h2><span class="hint" id="syn-disk-head" style="margin:0"></span></div>
+        <svg id="syn-disk" class="memflow" viewBox="0 0 1000 310" role="img" aria-label="Schéma du SSD"></svg>
+        <p class="hint">Les points montrent ce que tes applis lisent (en bleu) et écrivent (en orange) sur le SSD. À droite, l'épaisseur de chaque tuyau suit la place qu'il prend.</p>
+      </div>
+
+      <div class="panel">
         <div class="panel-head"><h2>Comment ton SSD est découpé</h2><span class="hint" style="margin:0" id="vol-total"></span></div>
         <div class="bar stack tall" id="vol-bar"></div>
         <div class="legend" id="vol-legend"></div>
@@ -250,6 +256,11 @@
 
     <!-- ================= ÉNERGIE ================= -->
     <section class="view" id="v-energy">
+      <div class="panel">
+        <div class="panel-head"><h2>Où part l'énergie de la puce</h2><span class="hint" id="syn-chip-head" style="margin:0"></span></div>
+        <svg id="syn-chip" class="memflow" viewBox="0 0 1000 310" role="img" aria-label="Schéma de l'énergie de la puce"></svg>
+        <p class="hint">Chaque partie de la puce consomme de l'énergie, qui devient de la chaleur, puis le ventilateur l'évacue. Plus il y a de points, plus ça consomme. Au repos, presque rien ne circule : c'est normal.</p>
+      </div>
       <div class="energy-grid">
         <div class="panel">
           <h2>Consommation de la puce</h2>
