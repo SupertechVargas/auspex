@@ -313,6 +313,9 @@
     "Appareils branchés": "Plugged-in devices",
     "Disque externe": "External drive",
     "Ce Mac": "This Mac",
+    "Santé d'Auspex lui-même": "Auspex's own health",
+    "Journal d'erreurs": "Error log",
+    "Auspex note ici ses propres soucis (une mesure qui échoue, un outil qui ne répond pas), une ligne par erreur. Une même erreur répétée n'est notée qu'une fois toutes les 10 minutes. S'il plante, il redémarre tout seul (5 fois au plus en 5 minutes).": "Auspex logs its own problems here (a reading that fails, a tool that doesn't answer), one line per error. The same error repeated is only logged once every 10 minutes. If it crashes, it restarts on its own (at most 5 times in 5 minutes).",
   };
   // Textes avec une valeur variable : [expression, remplacement]
   const PATTERNS = [

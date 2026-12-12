@@ -385,6 +385,13 @@
       </div>
       <div class="panel"><div class="panel-head"><h2>Plantages et incidents (30 jours)</h2><div class="seg small" id="dg-filter"></div></div>
         <div id="dg-reps"></div></div>
+      <div class="panel" id="self-panel">
+        <div class="panel-head"><h2>Santé d'Auspex lui-même</h2><button class="ghost small" id="self-refresh">Actualiser</button></div>
+        <div class="kvs" id="self-kv"></div>
+        <h3 class="sub">Journal d'erreurs</h3>
+        <div id="self-err"><p class="empty">Chargement…</p></div>
+        <p class="hint">Auspex note ici ses propres soucis (une mesure qui échoue, un outil qui ne répond pas), une ligne par erreur. Une même erreur répétée n'est notée qu'une fois toutes les 10 minutes. S'il plante, il redémarre tout seul (5 fois au plus en 5 minutes).</p>
+      </div>
     </section>
 
     <section class="view" id="v-checkup">

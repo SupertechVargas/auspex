@@ -62,6 +62,9 @@ import checkup  # noqa: E402
 import diag  # noqa: E402
 import dupes  # noqa: E402
 import history  # noqa: E402
+import errlog  # noqa: E402
+
+STARTED = time.time()
 import settings  # noqa: E402
 
 IS_MAC = sys.platform == "darwin"
@@ -218,6 +221,7 @@ class MacmonReader(threading.Thread):
                     backoff = 2   # il a bien tourné : relance rapide
             except Exception as e:  # noqa: BLE001
                 self.state.set(macmon_status=f"erreur macmon : {e}")
+                errlog.report("mesures de la puce (macmon)", e)
             time.sleep(backoff)
             backoff = min(backoff * 2, 30)
 
@@ -270,8 +274,8 @@ class DiskReader(threading.Thread):
             vol = self.data_volume()
             u = shutil.disk_usage(vol)
             self.state.set(disk={"volume": vol, "total": u.total, "used": u.total - u.free, "free": u.free})
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            errlog.report("lecture du disque", e)
 
     def run(self):
         last_smart = 0.0
@@ -590,6 +594,7 @@ def aggregator(st: State, hub: Hub, cfg: dict, log_dir: Path | None, hist=None):
                     w.writerow(csv_row(snap))
         except Exception as e:  # noqa: BLE001
             print(f"[agrégation] {e}", file=sys.stderr)
+            errlog.report("agrégation des mesures", e)
         time.sleep(dt)
 
 
@@ -835,6 +840,10 @@ def make_handler(hub: Hub, ctx: dict):
                 log = h.battery_log() if h else []
                 self._json({"now": b, "log": log,
                             "projection": history.battery_projection(log, b.get("cycles"), b.get("cycles_design"))})
+            elif path == "/api/errors":
+                me = subprocess.run(["/bin/ps", "-o", "rss=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip()
+                self._json({"lines": errlog.recent(40), "rss": int(me or 0) * 1024, "cpu_s": time.process_time(),
+                            "up_s": time.time() - STARTED})
             elif path == "/api/diag":
                 h = ctx.get("history")
                 d = dict(diag.summary(30))
@@ -1171,6 +1180,7 @@ def main():
             except OSError:
                 pass
     hist = None
+    errlog.setup(log_dir or HERE / "logs")
     if not args.demo:
         hd = log_dir or HERE / "logs"
         hd.mkdir(parents=True, exist_ok=True)

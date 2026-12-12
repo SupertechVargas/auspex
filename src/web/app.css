@@ -209,7 +209,7 @@ main { padding: 22px 32px 90px; min-width: 0; }
 .app .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app .nm small { display: block; font-weight: 400; color: var(--ink-3); font-size: 11.5px; }
 .app .mbar { height: 8px; background: var(--sunk); border-radius: 99px; overflow: hidden; }
-.app .mbar i { display: block; height: 100%; background: var(--cobalt); border-radius: 99px; transition: width .8s; }
+.app .mbar i { display: block; height: 100%; background: var(--cobalt); border-radius: 99px; transition: width .3s; }
 .app .num { text-align: right; color: var(--ink-2); font-size: 12.5px; }
 .app .num b { color: var(--ink); font-weight: 600; }
 .honest summary { cursor: pointer; font-weight: 600; }
@@ -294,7 +294,7 @@ main { padding: 22px 32px 90px; min-width: 0; }
 .battery { display: flex; align-items: center; gap: 16px; margin: 16px 0 6px; }
 .cell { position: relative; width: 120px; height: 52px; border: 2.5px solid var(--ink-2); border-radius: 10px; padding: 4px; }
 .cell::after { content: ""; position: absolute; right: -9px; top: 16px; width: 5px; height: 16px; border-radius: 0 3px 3px 0; background: var(--ink-2); }
-.cell i { display: block; height: 100%; border-radius: 5px; background: var(--teal); width: 0; transition: width 1s, background .4s; }
+.cell i { display: block; height: 100%; border-radius: 5px; background: var(--teal); width: 0; transition: width .3s, background .4s; }
 .cell i.charging { background-image: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.45) 50%, transparent 70%); background-size: 200% 100%; animation: shine 2.2s linear infinite; }
 @keyframes shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 .battery b { font: 300 34px var(--font-d); }

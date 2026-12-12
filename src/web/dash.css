@@ -114,7 +114,7 @@
 .g-hub { fill: var(--ink); stroke: var(--panel); stroke-width: 3; }
 .g-bar { height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
 .g-bar.thin { height: 5px; }
-.g-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--cobalt); transition: width .8s cubic-bezier(.2,.8,.2,1), background .4s; }
+.g-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--cobalt); transition: width .3s cubic-bezier(.2,.8,.2,1), background .4s; }
 .g-leds { display: flex; gap: 3px; height: 18px; }
 .g-leds i { flex: 1; border-radius: 2px; background: var(--sunk); transition: background .2s; }
 .g-leds i.on { background: var(--on); }
@@ -131,13 +131,13 @@
 .wt-tiers .t-P { color: var(--cobalt); }
 .wt-bars { display: flex; gap: 3px; flex: 1; min-height: 28px; max-height: 140px; }
 .wt-bars i { flex: 1; display: flex; align-items: flex-end; background: var(--sunk); border-radius: 3px; overflow: hidden; }
-.wt-bars b { display: block; width: 100%; height: 2%; background: var(--cobalt); transition: height .5s cubic-bezier(.2,.8,.2,1); }
+.wt-bars b { display: block; width: 100%; height: 2%; background: var(--cobalt); transition: height .25s cubic-bezier(.2,.8,.2,1); }
 .wt-bars .t-E b { background: var(--teal); }
 
 /* SSD */
 .wt-ssd { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
 .wt-tank { position: relative; height: 22px; border-radius: 11px; background: var(--sunk); overflow: hidden; }
-.wt-tank i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--cobalt); transition: width 1s cubic-bezier(.2,.8,.2,1), background .4s; }
+.wt-tank i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--cobalt); transition: width .3s cubic-bezier(.2,.8,.2,1), background .4s; }
 .wt-tank u { position: absolute; top: 5px; bottom: 5px; width: 1px; background: var(--panel); opacity: .55; text-decoration: none; }
 .wt-io { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
 .wt-io b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -166,7 +166,7 @@
 .wt-cell { width: 100%; height: auto; max-height: 100%; grid-row: 1; }
 .wt-cell .sh { fill: none; stroke: var(--ink-3); stroke-width: 3; }
 .wt-cell .tip { fill: var(--ink-3); }
-.wt-cell .lvl { transition: width 1s cubic-bezier(.2,.8,.2,1), fill .4s; }
+.wt-cell .lvl { transition: width .3s cubic-bezier(.2,.8,.2,1), fill .4s; }
 .wt-cell .bolt { fill: #fff; stroke: rgba(0,0,0,.25); stroke-width: 1; opacity: 0; }
 .wt-cell.charging .bolt { opacity: 1; animation: wt-pulse 1.8s ease-in-out infinite; }
 @keyframes wt-pulse { 50% { opacity: .45; } }

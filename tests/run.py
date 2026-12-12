@@ -189,6 +189,67 @@ class Inventory(unittest.TestCase):
         names = [a["name"] for a in g.growing()]
         self.assertEqual(names, ["Appli"])
 
+    def test_rates(self):
+        import inventory
+        self.assertIsNone(inventory.rates(None, {"swapout": 0}, 20))
+        r = inventory.rates({"swapout": 0, "x": 5}, {"swapout": 30 * 1024**2, "x": 5}, 30)
+        self.assertEqual(r["swapout"], 60 * 1024**2)   # 30 Mo en 30 s = 60 Mo/min
+
+    def test_power_keys_never_keep_serial(self):
+        import inventory
+        k = inventory._power_keys({"UsbPowerSinkAllocation": 500, "kUSBSerialNumberCurrent": 7, "Name": "x", "Overcurrent Count": 0, "Built-In": True})
+        self.assertEqual(k, {"UsbPowerSinkAllocation": 500, "Overcurrent Count": 0})
+
+    def test_usb_devices_from_registry(self):
+        import inventory
+        fake = [{"idVendor": 1452, "USB Product Name": "iPhone", "USB Vendor Name": "Apple Inc.", "Device Speed": 2,
+                 "USB Serial Number": "SECRET", "IORegistryEntryChildren": [{"bInterfaceClass": 6}]},
+                {"idVendor": 2, "kUSBProductString": "Hub", "bDeviceClass": 9, "UsbLinkSpeed": 5000000000}]
+        old = inventory._ioreg
+        inventory._ioreg = lambda *a: fake
+        try:
+            d = inventory.read_usb_devices()
+        finally:
+            inventory._ioreg = old
+        self.assertEqual(d[0]["name"], "iPhone"); self.assertEqual(d[0]["kind"], "photo / téléphone")
+        self.assertEqual(d[0]["speed_bps"], 480e6); self.assertNotIn("SECRET", repr(d))
+        self.assertTrue(d[1]["hub"]); self.assertEqual(d[1]["speed_bps"], 5e9)
+
+    def test_external_disks(self):
+        import inventory, plistlib
+        answers = {
+            ("list",): {"AllDisksAndPartitions": [{"DeviceIdentifier": "disk4", "Size": 1000,
+                         "Partitions": [{"DeviceIdentifier": "disk4s1", "MountPoint": "/Volumes/T7", "VolumeName": "T7"}]}]},
+            ("info", "disk4"): {"MediaName": "Samsung T7", "TotalSize": 1000, "BusProtocol": "USB", "SolidState": True},
+            ("info", "disk4s1"): {"TotalSize": 990, "FreeSpace": 400, "FilesystemName": "ExFAT"},
+        }
+        old = inventory._run
+        inventory._run = lambda cmd, timeout=15: plistlib.dumps(answers[("list",) if cmd[1] == "list" else ("info", cmd[-1])])
+        try:
+            d = inventory.read_external_disks()
+        finally:
+            inventory._run = old
+        self.assertEqual(d, [{"name": "Samsung T7", "size": 1000, "protocol": "USB", "ssd": True,
+                              "volumes": [{"name": "T7", "size": 990, "free": 400, "fs": "ExFAT"}]}])
+
+
+class ErrLog(unittest.TestCase):
+    """Journal d'erreurs : lisible, sans doublons en rafale, borné en taille."""
+
+    def test_report_and_dedupe(self):
+        import errlog
+        with tempfile.TemporaryDirectory() as d:
+            errlog._path, errlog._seen = Path(d) / "errors.log", {}
+            for _ in range(5):
+                try:
+                    raise ValueError("lecture impossible")
+                except ValueError as e:
+                    errlog.report("test", e)
+            lines = errlog.recent()
+            self.assertEqual(len(lines), 1)
+            self.assertIn("test · ValueError: lecture impossible", lines[0])
+            errlog._path = None
+
 
 class Web(unittest.TestCase):
     """Interface : syntaxe JavaScript, widgets bien déclarés, traduction."""

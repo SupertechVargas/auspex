@@ -55,13 +55,15 @@
     out: p => 1 - Math.pow(1 - p, 3),
     back: p => { const c = 1.4; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); },   // léger dépassement, comme une aiguille
   };
-  function tween(draw, { ms = 650, ease = "out" } = {}) {
+  function tween(draw, { ms = 450, ease = "out" } = {}) {
     const a = {
       value: null, from: 0, to: null, t0: 0,
       set(v) {
         if (v == null || !isFinite(v)) { a.to = null; draw(null); return; }
         if (a.value == null || reduced()) { a.value = a.to = v; active.delete(a); draw(v); return; }
         if (v === a.to) return;
+        // changement à peine visible : on pose la valeur sans animer (économise la batterie)
+        if (Math.abs(v - a.value) <= Math.abs(a.value) * 0.015) { a.value = a.to = v; active.delete(a); draw(v); return; }
         a.from = a.value; a.to = v; a.t0 = performance.now(); active.add(a); H.kick();
       },
       step(now) {

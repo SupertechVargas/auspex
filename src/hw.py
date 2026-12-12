@@ -141,8 +141,25 @@ class HwReader(threading.Thread):
         self.state, self.every = state, every
 
     def run(self):
+        import errlog
+        ports, sig, t_ports = {"ports": [], "usb": []}, None, 0.0
         while True:
-            hw = {"battery": read_battery(), "ts": time.time()}
-            hw.update(read_ports())
-            self.state.set(hw=hw)
+            try:
+                # system_profiler coûte ~0,1 s de processeur : relu seulement quand un appareil change, ou toutes les 30 s
+                cur = _plug_signature()
+                if cur != sig or time.time() - t_ports > 30:
+                    ports, sig, t_ports = read_ports(), cur, time.time()
+                hw = {"battery": read_battery(), "ts": time.time()}
+                hw.update(ports)
+                self.state.set(hw=hw)
+            except Exception as e:  # noqa: BLE001
+                errlog.report("batterie et ports", e)
             time.sleep(self.every)
+
+
+def _plug_signature() -> bytes:
+    """Empreinte bon marché (~10 ms) de ce qui est branché : appareils USB et état des ports USB-C."""
+    names = b"\n".join(ln.split(b"<class")[0].strip() for ln in
+                        _run(["/usr/sbin/ioreg", "-r", "-c", "IOUSBHostDevice", "-d", "1"], timeout=5).splitlines() if b"+-o" in ln)
+    return names + \
+        _run(["/usr/sbin/ioreg", "-r", "-k", "ConnectionActive", "-d", "1"], timeout=5).count(b"ConnectionActive\" = Yes").to_bytes(2, "big")

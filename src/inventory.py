@@ -14,6 +14,8 @@ import threading
 import time
 from collections import deque
 
+import errlog
+
 
 def _run(cmd: list[str], timeout=15) -> bytes:
     try:
@@ -78,7 +80,7 @@ def _num(s, pat=r"-?\d+(?:[.,]\d+)?"):
 
 
 def read_wifi(sp: dict) -> dict | None:
-    for itf in sp.get("SPAirPortDataType", [{}])[0].get("spairport_airport_interfaces", []):
+    for itf in (sp.get("SPAirPortDataType") or [{}])[0].get("spairport_airport_interfaces", []):
         cur = itf.get("spairport_current_network_information")
         if itf.get("_name") != "en0":
             continue
@@ -358,12 +360,16 @@ class InventoryReader(threading.Thread):
 
     def run(self):
         n = 0
-        sp, vols, snaps, ext = {}, None, 0, []
+        sp, vols, snaps, ext, air = {}, None, 0, [], None
         prev, prev_t = None, 0.0
         while True:
             try:
                 if n % 3 == 0:          # toutes les 60 s
-                    sp = _sp("SPAirPortDataType", "SPBluetoothDataType", "SPDisplaysDataType", "SPPowerDataType")
+                    # le Wi-Fi fait scanner les réseaux voisins (coûteux pour airportd) : toutes les 3 min seulement
+                    if n % 9 == 0 or not sp.get("SPAirPortDataType"):
+                        air = _sp("SPAirPortDataType").get("SPAirPortDataType")
+                    sp = _sp("SPBluetoothDataType", "SPDisplaysDataType", "SPPowerDataType")
+                    sp["SPAirPortDataType"] = air
                     vols, snaps = read_volumes(), local_snapshots()
                     ext = read_external_disks()
                     try:
@@ -380,7 +386,7 @@ class InventoryReader(threading.Thread):
                     "mem": mem, "growing": self.growth.growing(),
                     "usb": read_usb_devices(), "typec": read_typec(), "ext_disks": ext,
                 })
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as e:  # noqa: BLE001
+                errlog.report("inventaire matériel", e)
             n += 1
             time.sleep(20)

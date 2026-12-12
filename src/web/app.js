@@ -124,7 +124,7 @@ async function post(path, body = {}) {
 }
 function toast(msg, kind = "ok", ms = 5000) {
   const t = document.createElement("div");
-  t.className = "toast " + kind; t.innerHTML = msg;
+  t.cn = "toast " + kind; t.innerHTML = msg;
   $("#toasts").appendChild(t);
   setTimeout(() => t.remove(), ms);
 }
@@ -132,23 +132,29 @@ function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;
 
 // ---------------------------------------------------------------- nombres animés
 const tweens = new Map();
+// Ne touche au texte ou à la classe que s'ils changent : sinon le navigateur recalcule la page pour rien.
+Object.defineProperty(Element.prototype, "txt", { set(v) { v = v == null ? "" : String(v); if (this.textContent !== v) this.textContent = v; } });
+Object.defineProperty(Element.prototype, "cn", { set(v) { if (this.getAttribute("class") !== v) this.setAttribute("class", v); } });
+Element.prototype.setCls = function (v) { if (this.getAttribute("class") !== v) this.setAttribute("class", v); };
+// Ne reconstruit un bloc que si son contenu change : la fenêtre ouverte consomme moins.
+Object.defineProperty(Element.prototype, "htmlIf", { set(v) { if (this._h !== v) { this._h = v; this.innerHTML = v; } } });
 function setK(key, value, dec = 0, fmt) {
   for (const el of $$(`[data-k="${key}"]`)) {
-    if (value == null || isNaN(value)) { el.textContent = "—"; tweens.delete(el); continue; }
+    if (value == null || isNaN(value)) { el.txt = "—"; tweens.delete(el); continue; }
     const cur = tweens.get(el);
     const from = cur ? cur.val() : parseFloat(el.dataset.v);
     el.dataset.v = value;
     // Pas d'animation si l'élément est caché, la fenêtre aussi, ou si la valeur ne bouge pas :
     // c'est ce qui coûtait le plus de CPU (des dizaines de chiffres animés en permanence).
     if (REDUCED || document.hidden || !el.offsetParent || !isFinite(from) || Math.abs(from - value) < 1e-9) {
-      tweens.delete(el); el.textContent = fmt ? fmt(value) : nf(value, dec); continue;
+      tweens.delete(el); el.txt = fmt ? fmt(value) : nf(value, dec); continue;
     }
     tweens.set(el, { from, to: value, t0: performance.now(), dec, fmt,
       val() { const p = Math.min(1, (performance.now() - this.t0) / 350); return this.from + (this.to - this.from) * (1 - Math.pow(1 - p, 3)); } });
     kick();
   }
 }
-function setText(key, text) { for (const el of $$(`[data-k="${key}"]`)) { tweens.delete(el); el.textContent = text; } }
+function setText(key, text) { for (const el of $$(`[data-k="${key}"]`)) { tweens.delete(el); el.txt = text; } }
 
 // ---------------------------------------------------------------- historiques
 const H = {};
@@ -216,7 +222,7 @@ function ring(svg, size, stroke) {
   const anim = arc.getAttribute("style");
   return (f, color, text, sub) => { arc.style.transition = document.hidden ? "none" : anim.replace("transition: ", "");
     arc.style.strokeDashoffset = c * (1 - Math.max(0, Math.min(1, f))); arc.style.stroke = color;
-    $(".rt", svg).textContent = text; $(".rs", svg).textContent = sub; };
+    $(".rt", svg).txt = text; $(".rs", svg).txt = sub; };
 }
 const pressureRing = ring($("#pressure-ring"), 200, 16);
 const diskRing = ring($("#disk-ring"), 220, 18);
@@ -233,7 +239,7 @@ const net = { gwOk: null, inetOk: null, inBps: 0, outBps: 0, pk: [] };
     const c = svgEl("circle", { class: "node", cx: x, cy: 62, r: 38 }, svg);
     const ico = { M: "M-14 -9h28v18h-28zM-19 13h38", B: "M-15 2h30v10h-30zM-9 -12v14M9 -12v14M-4 7h.01", I: "M0 -15a15 15 0 1 0 .01 0M-15 0h30M0 -15c-6 8-6 22 0 30M0 -15c6 8 6 22 0 30" }[k];
     svgEl("path", { class: "ico", d: ico, transform: `translate(${x} 62)` }, svg);
-    svgEl("text", { x, y: 120 }, svg).textContent = label;
+    svgEl("text", { x, y: 120 }, svg).txt = label;
     const sub = svgEl("text", { class: "s", x, y: 138 }, svg);
     return { c, sub };
   });
@@ -279,7 +285,7 @@ const healthRing = ring($("#health-ring"), 200, 16);
     const c = svgEl("circle", { class: "node", cx: x, cy: y, r: 36 }, svg);
     svgEl("path", { class: "ico", d: ICO[k], transform: `translate(${x} ${y})` }, svg);
     const side = k === "S" || k === "B";
-    const t = svgEl("text", side ? { x: x + 52, y: y - 16, style: "text-anchor:start" } : { x, y: y + 54 }, svg); t.textContent = lab[k];
+    const t = svgEl("text", side ? { x: x + 52, y: y - 16, style: "text-anchor:start" } : { x, y: y + 54 }, svg); t.txt = lab[k];
     const w = svgEl("text", { class: "w", x: side ? x + 52 : x, y: side ? y + 4 : y + 78, style: side ? "text-anchor:start" : "" }, svg);
     const sub = svgEl("text", { class: "s", x: side ? x + 52 : x, y: side ? y + 22 : y + 96, style: side ? "text-anchor:start" : "" }, svg);
     flow.n[k] = { c, w, sub };
@@ -289,7 +295,7 @@ const healthRing = ring($("#health-ring"), 200, 16);
   const g = svgEl("g", { style: "display:none" }, svg);
   const c = svgEl("circle", { class: "node on", cx: 570, cy: 280, r: 36 }, g);
   svgEl("path", { class: "ico", d: "M-7 -14h14v28h-14zM-2 10h4", transform: "translate(570 280)" }, g);
-  svgEl("text", { x: 622, y: 264, style: "text-anchor:start" }, g).textContent = "Appareils branchés";
+  svgEl("text", { x: 622, y: 264, style: "text-anchor:start" }, g).txt = "Appareils branchés";
   flow.D = { g, c, w: svgEl("text", { class: "w", x: 622, y: 284, style: "text-anchor:start" }, g), sub: svgEl("text", { class: "s", x: 622, y: 302, style: "text-anchor:start" }, g) };
 })();
 function flowFrame(dt) {
@@ -335,32 +341,32 @@ function renderPower(s) {
   Object.assign(flow, { pin, sys, bat, plugged });
   const n = flow.n, ad = b.adapter;
   n.A.c.classList.toggle("on", plugged); n.M.c.classList.toggle("on", plugged);
-  n.A.w.textContent = plugged ? (ad && ad.watts ? `${ad.watts} W max` : "branché") : "débranché";
+  n.A.w.txt = plugged ? (ad && ad.watts ? `${ad.watts} W max` : "branché") : "débranché";
   // côté prise : le chargeur perd ~10-15 % en chaleur ; estimation, pas une mesure
-  n.A.sub.textContent = plugged && ad ? `${nf(ad.volts, 0)} V · ≈ ${nf(pin / 0.87, 0)} W à la prise` : "";
-  n.M.w.textContent = plugged ? fmtW(pin) : "0 W";
-  n.M.sub.textContent = plugged && ad && ad.watts ? `${Math.round(100 * pin / ad.watts)} % du chargeur` : "";
-  n.S.w.textContent = fmtW(sys); n.S.sub.textContent = `dont puce ${fmtW(p.chip)}`;
-  n.B.w.textContent = (plugged ? (bat > 0.3 ? "+" : "") : "−") + fmtW(bat);
-  n.B.sub.textContent = b.pct != null ? `${b.pct} % · ${plugged ? (b.charging ? "en charge" : "charge en pause") : "fournit l'énergie"}` : "";
+  n.A.sub.txt = plugged && ad ? `${nf(ad.volts, 0)} V · ≈ ${nf(pin / 0.87, 0)} W à la prise` : "";
+  n.M.w.txt = plugged ? fmtW(pin) : "0 W";
+  n.M.sub.txt = plugged && ad && ad.watts ? `${Math.round(100 * pin / ad.watts)} % du chargeur` : "";
+  n.S.w.txt = fmtW(sys); n.S.sub.txt = `dont puce ${fmtW(p.chip)}`;
+  n.B.w.txt = (plugged ? (bat > 0.3 ? "+" : "") : "−") + fmtW(bat);
+  n.B.sub.txt = b.pct != null ? `${b.pct} % · ${plugged ? (b.charging ? "en charge" : "charge en pause") : "fournit l'énergie"}` : "";
   for (const k of ["AM", "MS", "MB"]) flow.links[k].classList.toggle("on", plugged || k !== "AM");
-  $("#flow-state").textContent = plugged ? (b.charging ? `Recharge complète dans ${fmtMin(b.min_to_full)}` : "Branché, charge en pause") : `Autonomie estimée ${fmtMin(b.min_to_empty)}`;
+  $("#flow-state").txt = plugged ? (b.charging ? `Recharge complète dans ${fmtMin(b.min_to_full)}` : "Branché, charge en pause") : `Autonomie estimée ${fmtMin(b.min_to_empty)}`;
   // batterie
   if (b.health_pct != null) {
     healthRing(b.health_pct / 100, b.health_pct >= 80 ? C.teal : b.health_pct >= 70 ? C.amber : C.red, nf(b.health_pct, 0) + " %", "santé");
-    $("#bh-cap").textContent = `${b.full_mah} mAh sur ${b.design_mah} d'origine`;
-    $("#bh-cyc").textContent = `${b.cycles} sur ${b.cycles_design || 1000} prévus`;
-    $("#bh-v").textContent = b.volts ? nf(b.volts, 2) + " V" : "—";
-    $("#bh-a").textContent = b.amps != null ? `${nf(b.amps, 2)} A (${b.watts > 0 ? "+" : ""}${nf(b.watts, 1)} W)` : "—";
-    $("#bh-t").textContent = plugged ? (b.min_to_full ? `pleine dans ${fmtMin(b.min_to_full)}` : b.full ? "pleine" : "—") : fmtMin(b.min_to_empty);
-    $("#bh-wh").textContent = b.wh_full ? `${nf(b.wh_full, 1)} Wh (${b.full_mah} mAh)` : "—";
-    $("#bh-rem").textContent = b.remaining_mah ? `${b.remaining_mah} mAh${b.pct != null ? ` (${b.pct} %)` : ""}` : "—";
+    $("#bh-cap").txt = `${b.full_mah} mAh sur ${b.design_mah} d'origine`;
+    $("#bh-cyc").txt = `${b.cycles} sur ${b.cycles_design || 1000} prévus`;
+    $("#bh-v").txt = b.volts ? nf(b.volts, 2) + " V" : "—";
+    $("#bh-a").txt = b.amps != null ? `${nf(b.amps, 2)} A (${b.watts > 0 ? "+" : ""}${nf(b.watts, 1)} W)` : "—";
+    $("#bh-t").txt = plugged ? (b.min_to_full ? `pleine dans ${fmtMin(b.min_to_full)}` : b.full ? "pleine" : "—") : fmtMin(b.min_to_empty);
+    $("#bh-wh").txt = b.wh_full ? `${nf(b.wh_full, 1)} Wh (${b.full_mah} mAh)` : "—";
+    $("#bh-rem").txt = b.remaining_mah ? `${b.remaining_mah} mAh${b.pct != null ? ` (${b.pct} %)` : ""}` : "—";
     const cond = s.inv && s.inv.power && s.inv.power.condition;
-    $("#bh-cond").textContent = cond ? ({ Good: "Normal", Fair: "Correct", Poor: "Faible", "Service Recommended": "Réparation recommandée" }[cond] || cond) : "—";
-    $("#bh-note").textContent = b.health_pct >= 80 ? "En bon état : Apple considère une batterie usée sous 80 %." : "Usure avancée : Apple recommande un remplacement sous 80 %.";
+    $("#bh-cond").txt = cond ? ({ Good: "Normal", Fair: "Correct", Poor: "Faible", "Service Recommended": "Réparation recommandée" }[cond] || cond) : "—";
+    $("#bh-note").txt = b.health_pct >= 80 ? "En bon état : Apple considère une batterie usée sous 80 %." : "Usure avancée : Apple recommande un remplacement sous 80 %.";
   }
   // chargeur
-  $("#adapter").innerHTML = !plugged ? `<p class="empty">Sur batterie : aucun chargeur branché.</p>` : !ad ? `<p class="empty">Chargeur détecté, détails indisponibles.</p>` :
+  $("#adapter").htmlIf = !plugged ? `<p class="empty">Sur batterie : aucun chargeur branché.</p>` : !ad ? `<p class="empty">Chargeur détecté, détails indisponibles.</p>` :
     `<div class="kv"><span>Puissance maximale</span><b>${ad.watts} W</b></div>
      <div class="kv"><span>Tension et courant négociés</span><b>${nf(ad.volts, 0)} V · ${nf(ad.amps, 2)} A</b></div>
      <div class="kv"><span>Le Mac en tire (mesuré, côté câble)</span><b>${fmtW(pin)}</b></div>
@@ -371,7 +377,7 @@ function renderPower(s) {
   // ports
   const ports = hw.ports || [];
   const pds = (s.inv && s.inv.pd) || [];
-  $("#ports").innerHTML = ports.length ? ports.map((q, i) => {
+  $("#ports").htmlIf = ports.length ? ports.map((q, i) => {
     const pd0 = pds.find(x => String(x.n) === String(q.id)) || pds[i];
     // contrat de charge actif seulement si le Mac est vraiment sur secteur
     const pd = pd0 && { ...pd0, connected: plugged && !!pd0.contract };
@@ -386,7 +392,7 @@ function renderPower(s) {
   const row = (d, child) => `<div class="usb-dev ${child ? "child" : ""}"><span>${esc(d.name || "Appareil")}${d.vendor ? ` <small>· ${esc(d.vendor)}</small>` : ""}</span>
       <small>${[d.speed, d.ma_required != null ? `demande ${d.ma_required} mA` : null, d.ma_available != null ? `dispo ${d.ma_available} mA` : null, d.disk ? "disque " + esc(d.disk) : null].filter(Boolean).map(esc).join(" · ")}</small></div>`
       + (d.children || []).map(c => row(c, true)).join("");
-  $("#usb").innerHTML = usb.length ? usb.map(d => row(d)).join("") : `<p class="empty">Aucun appareil USB branché. Branches-en un : il apparaît ici en quelques secondes.</p>`;
+  $("#usb").htmlIf = usb.length ? usb.map(d => row(d)).join("") : `<p class="empty">Aucun appareil USB branché. Branches-en un : il apparaît ici en quelques secondes.</p>`;
   // branchement / débranchement : petit message
   const names = new Set(); const walk = l => l.forEach(d => { names.add(d.name); walk(d.children || []); }); walk(usb);
   if (usbKnown) {
@@ -412,10 +418,10 @@ function renderInv(s) {
   if (mem && mem.total) {
     const col = { app: C.cobalt, wired: C.gpu, compressed: C.amber, cached: C.teal, other: C.ink3, free: C.line };
     const parts = mem.parts.map(x => ({ ...x, c: col[x.key] }));
-    $("#mem-comp").innerHTML = parts.map(x => `<i style="width:${100 * x.bytes / mem.total}%;background:${x.c}" title="${esc(x.label)}"></i>`).join("");
-    $("#mem-legend").innerHTML = legend(parts);
+    $("#mem-comp").htmlIf = parts.map(x => `<i style="width:${100 * x.bytes / mem.total}%;background:${x.c}" title="${esc(x.label)}"></i>`).join("");
+    $("#mem-legend").htmlIf = legend(parts);
     const cached = mem.parts.find(x => x.key === "cached").bytes, comp = mem.parts.find(x => x.key === "compressed").bytes;
-    $("#mem-explain").textContent = T(
+    $("#mem-explain").txt = T(
       `Le cache de fichiers (${fmtBytes(cached)}) se libère tout seul dès qu'une appli a besoin de place : ce n'est pas de la mémoire perdue. `
       + (comp > 0 ? `La partie compressée loge ${fmtBytes(mem.compressed_raw)} de données dans ${fmtBytes(comp)} : le Mac se serre pour éviter d'écrire sur le SSD. ` : "")
       + "Seules les applis se récupèrent vraiment, en les fermant.",
@@ -424,7 +430,7 @@ function renderInv(s) {
       + "Only app memory can really be recovered, by quitting apps.");
   }
   const grow = inv.growing || [];
-  $("#mem-grow").innerHTML = grow.length ? grow.map(g => `<div class="grow-row"><span><b>${esc(g.name)}</b></span>
+  $("#mem-grow").htmlIf = grow.length ? grow.map(g => `<div class="grow-row"><span><b>${esc(g.name)}</b></span>
       <span class="up">${T(`+${fmtBytes(g.grow)} en ${g.minutes} min`, `+${fmtBytes(g.grow)} in ${g.minutes} min`)}</span><span>${fmtBytes(g.rss)}</span></div>`).join("")
     : `<p class="empty">${T("Rien d'anormal pour l'instant (il faut une dizaine de minutes de recul).", "Nothing unusual so far (it needs about ten minutes of data).")}</p>`;
   // SSD
@@ -433,11 +439,11 @@ function renderInv(s) {
     const col = { Data: C.cobalt, System: C.gpu, Preboot: C.amber, Recovery: C.ink3, VM: C.teal, Update: C.red };
     const parts = v.volumes.filter(x => x.used > 50e6).map(x => ({ label: x.label, bytes: x.used, c: col[x.role] || C.ink3 }))
       .concat([{ label: "Libre", bytes: v.free, c: C.line }]);
-    $("#vol-bar").innerHTML = parts.map(x => `<i style="width:${100 * x.bytes / v.total}%;background:${x.c}" title="${esc(x.label)}"></i>`).join("");
-    $("#vol-legend").innerHTML = legend(parts);
-    $("#vol-total").textContent = T(`${fmtBytes(v.total)} au total`, `${fmtBytes(v.total)} in total`);
+    $("#vol-bar").htmlIf = parts.map(x => `<i style="width:${100 * x.bytes / v.total}%;background:${x.c}" title="${esc(x.label)}"></i>`).join("");
+    $("#vol-legend").htmlIf = legend(parts);
+    $("#vol-total").txt = T(`${fmtBytes(v.total)} au total`, `${fmtBytes(v.total)} in total`);
     const pre = v.volumes.find(x => x.role === "Preboot"), n = inv.snapshots || 0;
-    $("#vol-note").textContent = (v.preboot_big && pre ? T(
+    $("#vol-note").txt = (v.preboot_big && pre ? T(
         `Le volume Démarrage (Preboot) pèse ${fmtBytes(pre.used)}. C'est macOS qui le gère (fichiers de démarrage, composants système téléchargés) : on ne peut rien y supprimer à la main sans risque. Il se réduit parfois après une mise à jour de macOS ou un redémarrage. `,
         `The Preboot volume takes ${fmtBytes(pre.used)}. macOS manages it (startup files, downloaded system components): nothing in it can be safely deleted by hand. It sometimes shrinks after a macOS update or a restart. `) : "")
       + (n ? T(`${n} instantané${n > 1 ? "s" : ""} Time Machine local en plus : macOS les efface tout seul quand la place manque. `,
@@ -450,7 +456,7 @@ function renderInv(s) {
   if (w) {
     const bars = w.snr == null ? 0 : w.snr >= 40 ? 4 : w.snr >= 25 ? 3 : w.snr >= 15 ? 2 : 1;
     const q = { excellente: T("excellente", "excellent"), bonne: T("bonne", "good"), moyenne: T("moyenne", "fair"), faible: T("faible", "weak") }[w.quality] || "—";
-    $("#hw-wifi").innerHTML = !w.connected ? `<p class="empty">${T("Wi-Fi non connecté.", "Wi-Fi not connected.")}</p>` : `
+    $("#hw-wifi").htmlIf = !w.connected ? `<p class="empty">${T("Wi-Fi non connecté.", "Wi-Fi not connected.")}</p>` : `
       <div class="kv"><span>Qualité du signal</span><b><span class="sig">${[1, 2, 3, 4].map(i => `<i class="${i <= bars ? "on" : ""}" style="height:${i * 3 + 2}px"></i>`).join("")}</span>${q}</b></div>
       <div class="kv"><span>Signal / bruit</span><b>${w.signal} dBm / ${w.noise} dBm (${T("marge", "margin")} ${w.snr} dB)</b></div>
       <div class="kv"><span>Débit de la liaison</span><b>${w.rate ? nf(w.rate, 0) + T(" Mbit/s", " Mbps") : "—"}</b></div>
@@ -465,14 +471,14 @@ function renderInv(s) {
   const bt = inv.bluetooth;
   if (bt) {
     const batt = d => Object.entries(d.battery || {}).filter(([, x]) => x != null).map(([k, x]) => `${k === "main" ? "" : k + " "}${x} %`).join(" · ");
-    $("#hw-bt").innerHTML = `<div class="kv"><span>État</span><b>${bt.on ? T("Activé", "On") : T("Désactivé", "Off")}</b></div>`
+    $("#hw-bt").htmlIf = `<div class="kv"><span>État</span><b>${bt.on ? T("Activé", "On") : T("Désactivé", "Off")}</b></div>`
       + (bt.devices.length ? bt.devices.map(d => `<div class="kv"><span>${esc(d.name)}${d.connected ? "" : ` <small>${T("(pas connecté)", "(not connected)")}</small>`}</span><b>${esc(batt(d)) || (d.connected ? T("connecté", "connected") : "—")}</b></div>`).join("")
         : `<p class="hint">${bt.on ? T("Aucun appareil associé.", "No paired device.")
           : T("Désactivé : ça économise un peu de batterie. Les appareils associés apparaîtront ici quand tu le rallumeras.", "Off: it saves a little battery. Paired devices will show up here when you turn it back on.")}</p>`);
   }
   // écrans
   const ds = inv.displays || [];
-  $("#hw-disp").innerHTML = ds.length ? ds.map(d => `
+  $("#hw-disp").htmlIf = ds.length ? ds.map(d => `
       <div class="kv"><span>${d.internal ? T("Écran intégré", "Built-in display") : esc(d.name || T("Écran externe", "External display"))}${d.main ? ` <small>${T("(principal)", "(main)")}</small>` : ""}</span><b>${d.hz ? nf(d.hz, 0) + " Hz" : ""}</b></div>
       <div class="kv"><span>Pixels réels</span><b>${esc(d.pixels || "—")}</b></div>
       <div class="kv"><span>Affichage comme</span><b>${esc(d.looks_like || "—")}</b></div>`).join("")
@@ -482,7 +488,7 @@ function renderInv(s) {
   if (pw) {
     const sl = m => m ? `${m} min` : T("jamais", "never");
     const col = (x, lbl) => x ? `<div class="kv"><span>${lbl}</span><b>${T("veille", "sleep")} ${sl(x.system_sleep)} · ${T("écran", "display")} ${sl(x.display_sleep)}${x.lowpower ? T(" · économie d'énergie", " · low power") : ""}</b></div>` : "";
-    $("#hw-pow").innerHTML = col(pw.battery, T("Sur batterie", "On battery")) + col(pw.ac, T("Sur secteur", "On power adapter"))
+    $("#hw-pow").htmlIf = col(pw.battery, T("Sur batterie", "On battery")) + col(pw.ac, T("Sur secteur", "On power adapter"))
       + `<p class="hint">${pw.battery && pw.battery.lowpower
         ? T("Le mode économie d'énergie est actif sur batterie : bonne autonomie, un peu moins de puissance.", "Low Power Mode is on when on battery: better battery life, a little less speed.")
         : T("Sur batterie, le mode économie d'énergie gagnerait de l'autonomie.", "On battery, Low Power Mode would add battery life.")}</p>`;
@@ -518,10 +524,10 @@ function cleanCandidates(st) {
 }
 function renderVerdict() {
   const st = memState(); if (!st) return;
-  const box = $("#mem-verdict"); box.classList.remove("ok", "warn", "bad"); box.classList.add(st.level);
+  const box = $("#mem-verdict"); box.cn = (box.getAttribute("class") || "").replace(/\b(ok|warn|bad)\b/g, "").trim() + " " + st.level;
   const cand = cleanCandidates(st), gain = cand.reduce((t, a) => t + a.rss, 0);
-  $("#mv-title").textContent = { ok: T("Ta mémoire va bien", "Your memory is fine"), warn: T("Ta mémoire est serrée", "Your memory is tight"), bad: T("Ta mémoire manque", "Your Mac is short of memory") }[st.level];
-  $("#mv-text").textContent = {
+  $("#mv-title").txt = { ok: T("Ta mémoire va bien", "Your memory is fine"), warn: T("Ta mémoire est serrée", "Your memory is tight"), bad: T("Ta mémoire manque", "Your Mac is short of memory") }[st.level];
+  $("#mv-text").txt = {
     ok: T("Il reste de la marge. Une RAM qui paraît presque pleine est normale : macOS garde des fichiers en cache et les rend dès qu'il faut.",
           "There's room to spare. RAM that looks almost full is normal: macOS keeps files in cache and gives the space back when needed."),
     warn: T("Le Mac compresse pour tout faire tenir. Ça fonctionne, mais il peut ralentir par moments. Fermer ce qui ne sert pas lui redonne de l'air.",
@@ -529,7 +535,7 @@ function renderVerdict() {
     bad: T("Le Mac écrit de la mémoire sur le SSD pour faire de la place : c'est ce qui le rend lent. Ferme une grosse appli pour le soulager tout de suite.",
            "The Mac is writing memory to the SSD to make room: that's what slows it down. Quit a big app to relieve it right away."),
   }[st.level];
-  const g = (id, val, sub, cls) => { const el = $("#" + id); el.textContent = val; el.parentElement.className = "gauge " + (cls || ""); $("#" + id + "-s").textContent = sub; };
+  const g = (id, val, sub, cls) => { const el = $("#" + id); el.txt = val; el.parentElement.cn = "gauge " + (cls || ""); $("#" + id + "-s").txt = sub; };
   const pl = st.m.pressure_level ?? 0;
   g("mv-press", st.m.pressure_pct == null ? "—" : nf(st.m.pressure_pct) + " %",
     [T("normale", "normal"), T("élevée", "high"), T("critique", "critical")][pl] || "", ["ok", "warn", "bad"][pl]);
@@ -580,8 +586,8 @@ async function memClean() {
   const doPurge = $("#clean-purge").checked;
   if (!pids.length && !doPurge) return;
   const before = { used: last.mem.used, press: last.mem.pressure_pct, swap: last.mem.swap_used };
-  const res = $("#mv-result"); res.hidden = false; res.className = "clean-result";
-  res.textContent = T("Fermeture des applis…", "Quitting apps…");
+  const res = $("#mv-result"); res.hidden = false; res.cn = "clean-result";
+  res.txt = T("Fermeture des applis…", "Quitting apps…");
   let quit = 0;
   for (const pid of pids) { const r = await post("/api/quit-app", { pid, force: false }); if (r.ok) { quit++; pendingQuit.set(pid, Date.now()); } }
   // attendre que les applis soient vraiment parties (10 s maxi), puis que la mesure suive
@@ -590,7 +596,7 @@ async function memClean() {
   const mid = { used: last.mem.used, press: last.mem.pressure_pct };
   let purgeTxt = "";
   if (doPurge) {
-    res.textContent = T("Vidage du cache (macOS demande ton mot de passe)…", "Clearing the cache (macOS asks for your password)…");
+    res.txt = T("Vidage du cache (macOS demande ton mot de passe)…", "Clearing the cache (macOS asks for your password)…");
     const r = await post("/api/purge", { confirm: "PURGE" });
     purgeTxt = r.ok ? T(` Cache vidé : ${fmtBytes(Math.max(0, r.freed))} rendus disponibles pour l'instant.`, ` Cache cleared: ${fmtBytes(Math.max(0, r.freed))} made available for now.`)
       : T(` Cache non vidé (${r.msg}).`, ` Cache not cleared (${r.msg}).`);
@@ -598,7 +604,7 @@ async function memClean() {
   }
   const still = lastApps ? lastApps.apps.filter(a => pids.includes(a.pid)).map(a => a.name) : [];
   const freed = before.used - mid.used;
-  res.className = "clean-result " + (freed > 50 * MB ? "ok" : "");
+  res.cn = "clean-result " + (freed > 50 * MB ? "ok" : "");
   res.innerHTML = `<b>${freed > 50 * MB ? T(`${fmtBytes(freed)} libérés`, `${fmtBytes(freed)} freed`) : T("Peu de mémoire libérée", "Little memory freed")}</b>
     <span>${T(`Mémoire utilisée : ${fmtBytes(before.used)} → ${fmtBytes(mid.used)}. Pression : ${nf(before.press)} % → ${nf(last.mem.pressure_pct)} %.`, `Memory used: ${fmtBytes(before.used)} → ${fmtBytes(mid.used)}. Pressure: ${nf(before.press)}% → ${nf(last.mem.pressure_pct)}%.`)}
     ${quit ? T(` ${quit} appli${quit > 1 ? "s" : ""} fermée${quit > 1 ? "s" : ""}.`, ` ${quit} app${quit > 1 ? "s" : ""} quit.`) : ""}${esc(purgeTxt)}
@@ -621,7 +627,7 @@ function synoptic(svg, view, N, L) {
     const tx = o.side === "right" ? o.x + o.r + 14 : o.side === "left" ? o.x - o.r - 14 : o.x;
     const anchor = o.side === "right" ? "start" : o.side === "left" ? "end" : "middle";
     const ys = o.side ? [o.y - 16, o.y + 10, o.y + 30] : [o.y + o.r + 22, o.y + o.r + 50, o.y + o.r + 70];
-    const t = svgEl("text", { x: tx, y: ys[0], style: `text-anchor:${anchor}` }, g); t.textContent = o.label;
+    const t = svgEl("text", { x: tx, y: ys[0], style: `text-anchor:${anchor}` }, g); t.txt = o.label;
     const w = svgEl("text", { class: "w", x: tx, y: ys[1], style: `text-anchor:${anchor}` }, g);
     const sub = svgEl("text", { class: "s", x: tx, y: ys[2], style: `text-anchor:${anchor}` }, g);
     s.n[k] = { g, c, t, w, sub };
@@ -665,29 +671,29 @@ function renderSynDisk(s) {
   const d = s.disk || {}, n = synDisk.n, r = d.read_bps || 0, w = d.write_bps || 0;
   synStream(synDisk, "read", "io", ioRate(r), true, true);
   synStream(synDisk, "write", "io", ioRate(w));
-  synDisk.links.io.setAttribute("class", "link" + (r + w > 1e5 ? " on" : ""));
-  n.apps.c.setAttribute("class", "node on");
-  n.apps.w.textContent = r + w > 1e6 ? T("au travail", "busy") : T("au calme", "quiet");
-  n.apps.sub.textContent = T(`lecture ${fmtRate(r)} · écriture ${fmtRate(w)}`, `read ${fmtRate(r)} · write ${fmtRate(w)}`);
+  synDisk.links.io.setCls("link" + (r + w > 1e5 ? " on" : ""));
+  n.apps.c.setCls("node on");
+  n.apps.w.txt = r + w > 1e6 ? T("au travail", "busy") : T("au calme", "quiet");
+  n.apps.sub.txt = T(`lecture ${fmtRate(r)} · écriture ${fmtRate(w)}`, `read ${fmtRate(r)} · write ${fmtRate(w)}`);
   const v = (s.inv || {}).volumes;
   if (!v || !v.total) return;
   const data = (v.volumes.find(x => x.role === "Data") || {}).used || 0, pre = (v.volumes.find(x => x.role === "Preboot") || {}).used || 0;
   const sys = v.volumes.filter(x => x.role !== "Data").reduce((t, x) => t + (x.used || 0), 0), used = v.total - v.free, ff = v.free / v.total;
-  n.ssd.t.textContent = `SSD · ${Math.round(v.total / 1e9)} ${U.G}`;
-  n.ssd.w.textContent = T(`${fmtBytes(used)} utilisés`, `${fmtBytes(used)} used`);
-  n.ssd.sub.textContent = T(`plein à ${nf(100 * used / v.total)} %`, `${nf(100 * used / v.total)}% full`);
-  n.ssd.c.setAttribute("class", "node " + (ff > 0.2 ? "on" : ff > 0.1 ? "warn" : "bad"));
-  n.data.w.textContent = fmtBytes(data); n.data.sub.textContent = T("ce que l'analyse peut nettoyer", "what the scan can clean");
-  n.sys.w.textContent = fmtBytes(sys); n.sys.sub.textContent = pre ? T(`dont démarrage (Preboot) ${fmtBytes(pre)}`, `incl. startup (Preboot) ${fmtBytes(pre)}`) : T("géré par macOS", "managed by macOS");
-  n.free.w.textContent = fmtBytes(v.free);
-  n.free.sub.textContent = ff > 0.2 ? T("de la marge", "plenty of room") : ff > 0.1 ? T("ça se resserre", "getting tight") : T("presque plein : fais le ménage", "almost full: clean up");
-  n.free.c.setAttribute("class", "node " + (ff > 0.2 ? "on" : ff > 0.1 ? "warn" : "bad"));
-  n.data.c.setAttribute("class", "node on"); n.sys.c.setAttribute("class", "node");
+  n.ssd.t.txt = `SSD · ${Math.round(v.total / 1e9)} ${U.G}`;
+  n.ssd.w.txt = T(`${fmtBytes(used)} utilisés`, `${fmtBytes(used)} used`);
+  n.ssd.sub.txt = T(`plein à ${nf(100 * used / v.total)} %`, `${nf(100 * used / v.total)}% full`);
+  n.ssd.c.setCls("node " + (ff > 0.2 ? "on" : ff > 0.1 ? "warn" : "bad"));
+  n.data.w.txt = fmtBytes(data); n.data.sub.txt = T("ce que l'analyse peut nettoyer", "what the scan can clean");
+  n.sys.w.txt = fmtBytes(sys); n.sys.sub.txt = pre ? T(`dont démarrage (Preboot) ${fmtBytes(pre)}`, `incl. startup (Preboot) ${fmtBytes(pre)}`) : T("géré par macOS", "managed by macOS");
+  n.free.w.txt = fmtBytes(v.free);
+  n.free.sub.txt = ff > 0.2 ? T("de la marge", "plenty of room") : ff > 0.1 ? T("ça se resserre", "getting tight") : T("presque plein : fais le ménage", "almost full: clean up");
+  n.free.c.setCls("node " + (ff > 0.2 ? "on" : ff > 0.1 ? "warn" : "bad"));
+  n.data.c.setCls("node on"); n.sys.c.setCls("node");
   // l'épaisseur des tuyaux suit la place occupée
   for (const [k, b, cls] of [["data", data, " on"], ["sys", sys, " sys"], ["free", v.free, " cool"]]) {
-    synDisk.links[k].setAttribute("class", "link" + cls); synDisk.links[k].style.strokeWidth = (3 + 12 * b / v.total).toFixed(1);
+    synDisk.links[k].setCls("link" + cls); synDisk.links[k].style.strokeWidth = (3 + 12 * b / v.total).toFixed(1);
   }
-  $("#syn-disk-head").textContent = T(`${fmtBytes(v.free)} libres`, `${fmtBytes(v.free)} free`);
+  $("#syn-disk-head").txt = T(`${fmtBytes(v.free)} libres`, `${fmtBytes(v.free)} free`);
 }
 
 // --- Énergie et capteurs : où part l'énergie de la puce
@@ -703,22 +709,22 @@ function renderSynChip(s) {
   if (!synChip) return;
   const p = s.power || {}, n = synChip.n, tc = (s.temp || {}).cpu, fan = (s.fans || [])[0];
   const oth = (p.ram || 0) + (p.ane || 0), w2 = v => v == null ? "—" : nf(v, 2) + " W";
-  n.cpu.w.textContent = w2(p.cpu); n.gpu.w.textContent = w2(p.gpu); n.oth.w.textContent = w2(oth);
-  n.cpu.sub.textContent = T("calculs, applis", "computing, apps"); n.gpu.sub.textContent = T("écran, vidéo, jeux", "display, video, games"); n.oth.sub.textContent = T("RAM et IA intégrée", "RAM and built-in AI");
-  n.chip.w.textContent = fmtW(p.chip);
-  n.chip.sub.textContent = T(`machine entière ${fmtW(p.sys)}`, `whole machine ${fmtW(p.sys)}`);
-  n.heat.w.textContent = tc == null ? "—" : `${nf(tc)} °C`;
-  n.heat.sub.textContent = tc == null ? "" : tc < 70 ? T("au frais", "cool") : tc < 90 ? T("chaud, normal en plein travail", "warm, normal under load") : T("très chaud : le Mac va ralentir", "very hot: the Mac will slow down");
-  n.fan.w.textContent = !fan ? "—" : fan.rpm ? `${nf(fan.rpm)} tr/min` : T("à l'arrêt", "stopped");
-  n.fan.sub.textContent = !fan ? T("aucun détecté", "none detected") : fan.rpm ? T(`${nf(100 * fan.rpm / (fan.max_rpm || 1))} % du maximum`, `${nf(100 * fan.rpm / (fan.max_rpm || 1))}% of max`) : T("refroidi sans bruit", "cooled silently");
-  for (const k of ["cpu", "gpu", "oth"]) { const v = k === "oth" ? oth : p[k]; synStream(synChip, k, k, wRate(v)); synChip.links[k].setAttribute("class", "link" + (v > 0.05 ? " on" : "")); n[k].c.setAttribute("class", "node" + (v > 0.05 ? " on" : "")); }
-  synStream(synChip, "heat", "heat", wRate(p.chip)); synChip.links.heat.setAttribute("class", "link" + (p.chip > 0.05 ? " on" : ""));
+  n.cpu.w.txt = w2(p.cpu); n.gpu.w.txt = w2(p.gpu); n.oth.w.txt = w2(oth);
+  n.cpu.sub.txt = T("calculs, applis", "computing, apps"); n.gpu.sub.txt = T("écran, vidéo, jeux", "display, video, games"); n.oth.sub.txt = T("RAM et IA intégrée", "RAM and built-in AI");
+  n.chip.w.txt = fmtW(p.chip);
+  n.chip.sub.txt = T(`machine entière ${fmtW(p.sys)}`, `whole machine ${fmtW(p.sys)}`);
+  n.heat.w.txt = tc == null ? "—" : `${nf(tc)} °C`;
+  n.heat.sub.txt = tc == null ? "" : tc < 70 ? T("au frais", "cool") : tc < 90 ? T("chaud, normal en plein travail", "warm, normal under load") : T("très chaud : le Mac va ralentir", "very hot: the Mac will slow down");
+  n.fan.w.txt = !fan ? "—" : fan.rpm ? `${nf(fan.rpm)} tr/min` : T("à l'arrêt", "stopped");
+  n.fan.sub.txt = !fan ? T("aucun détecté", "none detected") : fan.rpm ? T(`${nf(100 * fan.rpm / (fan.max_rpm || 1))} % du maximum`, `${nf(100 * fan.rpm / (fan.max_rpm || 1))}% of max`) : T("refroidi sans bruit", "cooled silently");
+  for (const k of ["cpu", "gpu", "oth"]) { const v = k === "oth" ? oth : p[k]; synStream(synChip, k, k, wRate(v)); synChip.links[k].setCls("link" + (v > 0.05 ? " on" : "")); n[k].c.setCls("node" + (v > 0.05 ? " on" : "")); }
+  synStream(synChip, "heat", "heat", wRate(p.chip)); synChip.links.heat.setCls("link" + (p.chip > 0.05 ? " on" : ""));
   const fr = fan && fan.rpm ? fan.rpm / (fan.max_rpm || 1) : 0;
-  synStream(synChip, "fan", "fan", fr ? 1 + fr * 5 : 0, false, true); synChip.links.fan.setAttribute("class", "link" + (fr ? " cool" : ""));
-  n.chip.c.setAttribute("class", "node on");
-  n.heat.c.setAttribute("class", "node " + (tc == null ? "" : tc < 70 ? "on" : tc < 90 ? "warn" : "bad"));
-  n.fan.c.setAttribute("class", "node" + (fr ? " on" : ""));
-  $("#syn-chip-head").textContent = tc == null ? "" : T(`Processeur à ${nf(tc)} °C`, `CPU at ${nf(tc)} °C`);
+  synStream(synChip, "fan", "fan", fr ? 1 + fr * 5 : 0, false, true); synChip.links.fan.setCls("link" + (fr ? " cool" : ""));
+  n.chip.c.setCls("node on");
+  n.heat.c.setCls("node " + (tc == null ? "" : tc < 70 ? "on" : tc < 90 ? "warn" : "bad"));
+  n.fan.c.setCls("node" + (fr ? " on" : ""));
+  $("#syn-chip-head").txt = tc == null ? "" : T(`Processeur à ${nf(tc)} °C`, `CPU at ${nf(tc)} °C`);
 }
 
 // ---------------------------------------------------------------- tout ce qui est branché sur le Mac
@@ -766,10 +772,10 @@ function renderPlugged(s) {
     .concat(ext.map(d => card(I.scr, d.name || T("Écran externe", "External display"), T("écran externe", "external display"), [
       [T("Définition", "Resolution"), d.pixels], [T("Affiché comme", "Looks like"), d.looks_like], [T("Fréquence", "Refresh rate"), d.hz ? nf(d.hz) + " Hz" : null]])));
   const actives = tc.filter(p => p.active);
-  $("#plugged").innerHTML = html.length ? html.join("")
+  $("#plugged").htmlIf = html.length ? html.join("")
     : `<p class="empty">${T("Rien de branché pour l'instant (hors chargeur). Branche un téléphone, une clé ou un disque : il apparaît ici en quelques secondes, avec ses détails.", "Nothing plugged in right now (apart from the charger). Plug in a phone, a stick or a drive: it shows up here within seconds, with its details.")}</p>`;
   const oc = tc.reduce((t, p) => t + (p.power["Overcurrent Count"] || 0), 0);
-  $("#plugged-note").textContent = tc.length ? T(`Ports USB-C actifs : ${actives.length} sur ${tc.length}. Surintensités relevées par les ports : ${oc}${oc ? " : essaie un autre câble ou appareil." : ", tout va bien."}`,
+  $("#plugged-note").txt = tc.length ? T(`Ports USB-C actifs : ${actives.length} sur ${tc.length}. Surintensités relevées par les ports : ${oc}${oc ? " : essaie un autre câble ou appareil." : ", tout va bien."}`,
     `Active USB-C ports: ${actives.length} of ${tc.length}. Overcurrents recorded by the ports: ${oc}${oc ? ": try another cable or device." : ", all good."}`) : "";
   // schéma Alimentation : branche « Appareils branchés »
   const pw = devs.filter(d => d.bus === "USB" || d.bus === "Thunderbolt");
@@ -778,8 +784,8 @@ function renderPlugged(s) {
     flow.D.g.style.display = on ? "" : "none"; flow.links.MD.style.display = on ? "" : "none";
     $("#powerflow").setAttribute("viewBox", on ? "0 0 760 330" : "0 0 760 230"); $("#powerflow").style.aspectRatio = on ? "760 / 330" : "";
     flow.devs = on ? 1 : 0;
-    flow.D.w.textContent = on ? (req ? `≈ ${mAtoW(req)}` : T(`${pw.length} appareil${pw.length > 1 ? "s" : ""}`, `${pw.length} device${pw.length > 1 ? "s" : ""}`)) : "";
-    flow.D.sub.textContent = on ? pw.slice(0, 2).map(d => d.name).join(", ") + (pw.length > 2 ? "…" : "") : "";
+    flow.D.w.txt = on ? (req ? `≈ ${mAtoW(req)}` : T(`${pw.length} appareil${pw.length > 1 ? "s" : ""}`, `${pw.length} device${pw.length > 1 ? "s" : ""}`)) : "";
+    flow.D.sub.txt = on ? pw.slice(0, 2).map(d => d.name).join(", ") + (pw.length > 2 ? "…" : "") : "";
     flow.links.MD.classList.toggle("on", on);
   }
   // schéma Stockage : disques externes
@@ -789,14 +795,14 @@ function renderPlugged(s) {
     $("#syn-disk").setAttribute("viewBox", on ? "0 0 1000 400" : "0 0 1000 310");
     if (on) {
       const free = disks.reduce((t, d) => t + d.volumes.reduce((u, v) => u + (v.free || 0), 0), 0);
-      n.t.textContent = disks.length > 1 ? T(`${disks.length} disques externes`, `${disks.length} external drives`) : disks[0].name;
-      n.w.textContent = fmtBytes(disks.reduce((t, d) => t + (d.size || 0), 0));
-      n.sub.textContent = T(`${fmtBytes(free)} libres`, `${fmtBytes(free)} free`);
-      n.c.setAttribute("class", "node on"); synDisk.links.ext.setAttribute("class", "link cool");
+      n.t.txt = disks.length > 1 ? T(`${disks.length} disques externes`, `${disks.length} external drives`) : disks[0].name;
+      n.w.txt = fmtBytes(disks.reduce((t, d) => t + (d.size || 0), 0));
+      n.sub.txt = T(`${fmtBytes(free)} libres`, `${fmtBytes(free)} free`);
+      n.c.setCls("node on"); synDisk.links.ext.setCls("link cool");
     }
   }
   // schéma Réseau : Bluetooth
-  if (net.btT) net.btT.textContent = !bt ? "" : !bt.on ? T("Bluetooth désactivé", "Bluetooth off")
+  if (net.btT) net.btT.txt = !bt ? "" : !bt.on ? T("Bluetooth désactivé", "Bluetooth off")
     : btOn.length ? T("Bluetooth : ", "Bluetooth: ") + btOn.map(d => d.name + (btBatt(d) ? ` (${btBatt(d)})` : "")).join(", ") : T("Bluetooth activé, aucun appareil connecté", "Bluetooth on, no device connected");
 }
 
@@ -814,40 +820,19 @@ function setViz(v, draw = true) {
   if (draw) renderViz();
 }
 // --- A : synoptique
+// --- A : synoptique (même moteur que Stockage et Énergie : points limités à 20 images/s, rien quand rien ne circule)
 (function buildA() {
   const svg = $("#viz-a-svg"); if (!svg) return;
-  const N = { app: [130, 150], ram: [430, 150], comp: [760, 50], cache: [760, 150], swap: [760, 250] };
-  const ICO = {
-    app: "M-14 -14h12v12h-12zM2 -14h12v12h-12zM-14 2h12v12h-12zM2 2h12v12h-12z",
-    ram: "M-20 -10h40v20h-40zM-12 -10v20M-4 -10v20M4 -10v20M12 -10v20M-20 15h4M16 15h4",
-    comp: "M-10 -12h20M-10 12h20M-6 -12v6l6 6-6 6v6M6 -12v6l-6 6 6 6v6",
-    cache: "M-12 -14h16l8 8v20h-24zM4 -14v8h8",
-    swap: "M-14 -8h28v16h-28zM-8 8v4M8 8v4M-8 0h4",
-  };
-  const curve = (a, b) => `M${a[0] + 44} ${a[1]} C${a[0] + 160} ${a[1]} ${b[0] - 160} ${b[1]} ${b[0] - 38} ${b[1]}`;
-  vz.a = { links: {}, dots: {}, n: {} };
-  const paths = { app: `M${N.app[0] + 40} ${N.app[1]} H${N.ram[0] - 44}`, comp: curve(N.ram, N.comp), cache: curve(N.ram, N.cache), swap: curve(N.ram, N.swap) };
-  for (const k in paths) {
-    const p = mk("path", { class: "link", d: paths[k], id: "vza-" + k }, svg); vz.a.links[k] = p;
-    const g = mk("g", { class: "dots" + (k === "cache" ? " cool" : "") }, svg); vz.a.dots[k] = g;
-    for (let i = 0; i < 2; i++) {
-      const c = mk("circle", { r: 3.5 }, g);
-      const am = mk("animateMotion", { dur: "1.8s", begin: `${-i * 0.9}s`, repeatCount: "indefinite" }, c);
-      mk("mpath", { href: "#vza-" + k }, am);
-    }
-  }
-  const lab = { app: "Tes applis", ram: "RAM", comp: "Compressée", cache: "Cache de fichiers", swap: "Swap sur le SSD" };
+  const s = synoptic(svg, "memory", {
+    app: { x: 130, y: 150, r: 38, label: "Tes applis", ico: "M-14 -14h12v12h-12zM2 -14h12v12h-12zM-14 2h12v12h-12zM2 2h12v12h-12z" },
+    ram: { x: 430, y: 150, r: 44, label: "RAM", ico: "M-20 -10h40v20h-40zM-12 -10v20M-4 -10v20M4 -10v20M12 -10v20M-20 15h4M16 15h4" },
+    comp: { x: 760, y: 50, r: 38, side: "right", label: "Compressée", ico: "M-10 -12h20M-10 12h20M-6 -12v6l6 6-6 6v6M6 -12v6l-6 6 6 6v6" },
+    cache: { x: 760, y: 150, r: 38, side: "right", label: "Cache de fichiers", ico: "M-12 -14h16l8 8v20h-24zM4 -14v8h8" },
+    swap: { x: 760, y: 250, r: 38, side: "right", label: "Swap sur le SSD", ico: "M-14 -8h28v16h-28zM-8 8v4M8 8v4M-8 0h4" },
+  }, { app: ["app", "ram"], comp: ["ram", "comp"], cache: ["ram", "cache"], swap: ["ram", "swap"] });
   const exp = { app: "app", ram: "used", comp: "compressed", cache: "cached", swap: "swap" };
-  for (const k in N) {
-    const [x, y] = N[k], side = !["app", "ram"].includes(k);
-    const g = mk("g", { class: "vnode", "data-explain": exp[k] }, svg);
-    const c = mk("circle", { class: "node", cx: x, cy: y, r: k === "ram" ? 44 : 38 }, g);
-    mk("path", { class: "ico", d: ICO[k], transform: `translate(${x} ${y})` }, g);
-    const t = mk("text", side ? { x: x + 52, y: y - 16, class: "l", style: "text-anchor:start" } : { x, y: y + 68, class: "l" }, g); t.textContent = lab[k];
-    const w = mk("text", { class: "w", x: side ? x + 52 : x, y: side ? y + 10 : y + 96, style: side ? "text-anchor:start" : "" }, g);
-    const sub = mk("text", { class: "s", x: side ? x + 52 : x, y: side ? y + 30 : y + 116, style: side ? "text-anchor:start" : "" }, g);
-    vz.a.n[k] = { c, w, sub, t };
-  }
+  for (const k in exp) s.n[k].g.setAttribute("data-explain", exp[k]);
+  vz.a = { syn: s, n: s.n, links: s.links };
 })();
 // --- B : réservoir
 (function buildB() {
@@ -863,7 +848,7 @@ function setViz(v, draw = true) {
   sc(0, .6, "ok"); sc(.6, .85, "warn"); sc(.85, 1, "bad");
   vz.b.mark = mk("path", { class: "mark", d: "M0 0 l-12 -7 v14 z" }, svg);
   vz.b.markT = mk("text", { class: "s", x: 258, y: 0, style: "text-anchor:start" }, svg);
-  const tl = mk("text", { class: "s", x: 244, y: 316 }, svg); tl.textContent = "pression";
+  const tl = mk("text", { class: "s", x: 244, y: 316 }, svg); tl.txt = "pression";
 })();
 // --- C : instruments
 const DIALS = [["press", "Pression", "pressure"], ["swap", "Écriture sur le SSD", "swap"], ["comp", "Compression", "compressed"], ["free", "Récupérable", "app"]];
@@ -875,7 +860,7 @@ const DIALS = [["press", "Pression", "pressure"], ["swap", "Écriture sur le SSD
   const arc = (f0, f1) => { const [sx, sy] = pt(f0), [ex, ey] = pt(f1); return `M${sx} ${sy} A${R} ${R} 0 ${(f1 - f0) * 240 > 180 ? 1 : 0} 1 ${ex} ${ey}`; };
   vz.c.pt = pt;
   for (const [k, title, ex] of DIALS) {
-    const d = document.createElement("button"); d.className = "dial"; d.dataset.explain = ex;
+    const d = document.createElement("button"); d.cn = "dial"; d.dataset.explain = ex;
     d.innerHTML = `<span>${title}</span>`;
     const svg = mk("svg", { viewBox: "0 0 200 150" }, d);
     if (k === "free") mk("path", { d: arc(0, 1), class: "z neutral" }, svg);
@@ -893,7 +878,7 @@ function setDial(k, frac, value, note) {
   frac = Math.max(0, Math.min(1, frac || 0));
   d.f = REDUCED ? frac : d.f + (frac - d.f) * 0.35;   // l'aiguille glisse doucement vers sa valeur
   const [x, y] = vz.c.pt(d.f); d.needle.setAttribute("x2", x); d.needle.setAttribute("y2", y);
-  d.val.textContent = value; d.note.textContent = note;
+  d.val.txt = value; d.note.txt = note;
 }
 function renderViz() {
   const st = memState(); if (!st || !st.im) return;
@@ -902,20 +887,21 @@ function renderViz() {
   const used = total - part("free");
   if (memViz === "A" && vz.a) {
     const n = vz.a.n, top = st.apps.slice(0, 3).map(a => a.name).join(", ");
-    n.app.w.textContent = fmtBytes(part("app")); n.app.sub.textContent = top || "—";
+    n.app.w.txt = fmtBytes(part("app")); n.app.sub.txt = top || "—";
     const gib = b => `${nf(b / GiB, 1)} ${U.G}`;
-    n.ram.t.textContent = `RAM · ${Math.round(total / GiB)} ${U.G}`; n.ram.w.textContent = T(`${gib(used)} occupés`, `${gib(used)} in use`);
-    n.ram.sub.textContent = T(`dont ${fmtBytes(part("wired"))} réservés par macOS`, `incl. ${fmtBytes(part("wired"))} reserved by macOS`);
-    n.comp.w.textContent = fmtBytes(part("compressed")); n.comp.sub.textContent = T(`loge ${fmtBytes(st.im.compressed_raw)} de données`, `holds ${fmtBytes(st.im.compressed_raw)} of data`);
-    n.cache.w.textContent = fmtBytes(part("cached")); n.cache.sub.textContent = T("se libère tout seul", "frees itself");
-    n.swap.w.textContent = fmtBytes(st.m.swap_used || 0);
-    n.swap.sub.textContent = swapRate == null ? T("mesure en cours…", "measuring…") : swapRate < MB ? T("écrit en ce moment : rien", "writing now: nothing") : T(`écrit ${fmtBytes(swapRate)}/min`, `writing ${fmtBytes(swapRate)}/min`);
+    n.ram.t.txt = `RAM · ${Math.round(total / GiB)} ${U.G}`; n.ram.w.txt = T(`${gib(used)} occupés`, `${gib(used)} in use`);
+    n.ram.sub.txt = T(`dont ${fmtBytes(part("wired"))} réservés par macOS`, `incl. ${fmtBytes(part("wired"))} reserved by macOS`);
+    n.comp.w.txt = fmtBytes(part("compressed")); n.comp.sub.txt = T(`loge ${fmtBytes(st.im.compressed_raw)} de données`, `holds ${fmtBytes(st.im.compressed_raw)} of data`);
+    n.cache.w.txt = fmtBytes(part("cached")); n.cache.sub.txt = T("se libère tout seul", "frees itself");
+    n.swap.w.txt = fmtBytes(st.m.swap_used || 0);
+    n.swap.sub.txt = swapRate == null ? T("mesure en cours…", "measuring…") : swapRate < MB ? T("écrit en ce moment : rien", "writing now: nothing") : T(`écrit ${fmtBytes(swapRate)}/min`, `writing ${fmtBytes(swapRate)}/min`);
     const on = { app: part("app") > 0, comp: st.compRatio > 0.02, cache: part("cached") > 0, swap: swapRate != null && swapRate >= MB };
-    for (const k in on) { vz.a.links[k].setAttribute("class", "link" + (on[k] ? (k === "cache" ? " cool" : " on") : "")); vz.a.dots[k].style.display = on[k] && !REDUCED ? "" : "none"; }
-    n.app.c.setAttribute("class", "node on"); n.ram.c.setAttribute("class", "node " + (st.level === "ok" ? "on" : st.level));
-    n.comp.c.setAttribute("class", "node " + (st.compRatio > 0.25 ? "warn" : "")); n.cache.c.setAttribute("class", "node on");
-    n.swap.c.setAttribute("class", "node " + (swapRate > 100 * MB ? "bad" : swapRate > 10 * MB ? "warn" : ""));
-    $("#viz-a-head").textContent = T(`Pression ${nf(st.m.pressure_pct)} %`, `Pressure ${nf(st.m.pressure_pct)}%`);
+    const rate = { app: 1.5, comp: 1 + 4 * st.compRatio, cache: 1, swap: swapRate ? ioRate(swapRate / 60) : 0 };
+    for (const k in on) { vz.a.links[k].setCls("link" + (on[k] ? (k === "cache" ? " cool" : " on") : "")); synStream(vz.a.syn, k, k, on[k] ? rate[k] : 0, false, k === "cache"); }
+    n.app.c.setCls("node on"); n.ram.c.setCls("node " + (st.level === "ok" ? "on" : st.level));
+    n.comp.c.setCls("node " + (st.compRatio > 0.25 ? "warn" : "")); n.cache.c.setCls("node on");
+    n.swap.c.setCls("node " + (swapRate > 100 * MB ? "bad" : swapRate > 10 * MB ? "warn" : ""));
+    $("#viz-a-head").txt = T(`Pression ${nf(st.m.pressure_pct)} %`, `Pressure ${nf(st.m.pressure_pct)}%`);
   }
   if (memViz === "B" && vz.b) {
     let y = 300;
@@ -925,8 +911,8 @@ function renderViz() {
     }
     const f = (st.m.pressure_pct || 0) / 100, my = 300 - 280 * f;
     vz.b.mark.setAttribute("transform", `translate(238 ${my})`);
-    vz.b.markT.setAttribute("y", my + 4); vz.b.markT.textContent = nf(st.m.pressure_pct) + " %";
-    $("#viz-b-legend").innerHTML = [["cached", T("Cache de fichiers", "File cache"), T("s'écoule tout seul", "drains on its own")],
+    vz.b.markT.setAttribute("y", my + 4); vz.b.markT.txt = nf(st.m.pressure_pct) + " %";
+    $("#viz-b-legend").htmlIf = [["cached", T("Cache de fichiers", "File cache"), T("s'écoule tout seul", "drains on its own")],
       ["compressed", T("Compressée", "Compressed"), T(`${fmtBytes(st.im.compressed_raw)} de données tassées`, `${fmtBytes(st.im.compressed_raw)} of data squeezed`)],
       ["app", T("Tes applis", "Your apps"), T("se vide en fermant des applis", "empties when you quit apps")],
       ["wired", T("Réservée par macOS", "Reserved by macOS"), T("fond de cuve, fixe", "fixed, at the bottom")]]
@@ -954,7 +940,7 @@ function show(v) {
   view = v; dirty = true;
   $$(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
   $$(".nav").forEach(a => a.classList.toggle("on", a.dataset.view === v));
-  $("#view-title").textContent = TITLES[v];
+  $("#view-title").txt = TITLES[v];
   $("#selbar").hidden = !(v === "storage" && sel.size);
   if (typeof kick === "function") kick();
   if (v === "memory") { loadApps(); loadVm(); }
@@ -973,12 +959,12 @@ $$("[data-settings]").forEach(b => b.addEventListener("click", () => post("/api/
 // ---------------------------------------------------------------- modale
 function modal(title, html, buttons) {
   return new Promise(resolve => {
-    $("#modal-title").textContent = title; $("#modal-body").innerHTML = html;
+    $("#modal-title").txt = title; $("#modal-body").innerHTML = html;
     const box = $("#modal-btns"); box.innerHTML = "";
     const close = v => { $("#modal").hidden = true; document.removeEventListener("keydown", onKey); resolve(v); };
     const onKey = e => { if (e.key === "Escape") close(null); };
     for (const b of buttons) {
-      const el = document.createElement("button"); el.className = b.cls || "ghost"; el.textContent = b.label;
+      const el = document.createElement("button"); el.cn = b.cls || "ghost"; el.txt = b.label;
       el.addEventListener("click", () => { if (b.check && !b.check()) return; close(b.value); });
       box.appendChild(el); if (b.disabledUntil) b.disabledUntil(el);
     }
@@ -1004,8 +990,8 @@ function onSnap(s) {
 function render() {
   const s = last; if (!s) return;
   const g = s.gpu, m = s.mem, d = s.disk, n = s.net, p = s.power, gw = n.gw || {}, inet = n.inet || {};
-  if (s.soc.chip) $("#model").textContent = `${s.soc.chip} · ${s.soc.mem_gb} Go`;
-  $("#uptime").textContent = fmtUptime(s.uptime);
+  if (s.soc.chip) $("#model").txt = `${s.soc.chip} · ${s.soc.mem_gb} Go`;
+  $("#uptime").txt = fmtUptime(s.uptime);
   if (view === "overview") Auspex.update(s);
   // mémoire
   setK("mem_used", m.used / GiB, 1); setK("mem_total", m.total / GiB, 0);
@@ -1026,37 +1012,40 @@ function render() {
   }
   setText("disk_r", fmtRate(d.read_bps)); setText("disk_w", fmtRate(d.write_bps));
   const sm = d.smart;
-  $("#smart-short").textContent = sm ? (sm.passed === false ? "Échec SMART" : `Bonne (usure ${nf(sm.wear_pct)} %)`) : "Non mesurée (smartctl absent)";
+  $("#smart-short").txt = sm ? (sm.passed === false ? "Échec SMART" : `Bonne (usure ${nf(sm.wear_pct)} %)`) : "Non mesurée (smartctl absent)";
   // réseau
   setK("inet_ms", inet.ms, 0); setK("gw_ms", gw.ms, 1); setK("gw_loss", gw.loss_pct, 0); setK("inet_loss", inet.loss_pct, 0); setK("inet_jit", inet.jitter_ms, 1);
   setText("net_in", fmtRate(n.in_bps)); setText("net_out", fmtRate(n.out_bps));
   net.gwOk = gw.ms != null; net.inetOk = inet.ms != null; net.inBps = n.in_bps || 0; net.outBps = n.out_bps || 0;
-  net.n[0].c.setAttribute("class", "node ok"); net.n[0].sub.textContent = n.iface ? `interface ${n.iface}` : "";
-  net.n[1].c.setAttribute("class", "node " + (n.gateway ? (net.gwOk ? "ok" : "bad") : "bad")); net.n[1].sub.textContent = n.gateway || "aucune";
-  net.n[2].c.setAttribute("class", "node " + (net.inetOk ? "ok" : "bad")); net.n[2].sub.textContent = n.inet_target || "";
-  net.l1.setAttribute("class", "link " + (net.gwOk ? "ok" : "bad")); net.l2.setAttribute("class", "link " + (net.inetOk ? "ok" : "bad"));
-  net.ms1.textContent = net.gwOk ? nf(gw.ms, 1) + " ms" : "pas de réponse"; net.ms1.setAttribute("class", "ms" + (net.gwOk ? "" : " bad"));
-  net.ms2.textContent = net.inetOk ? nf(inet.ms) + " ms" : "pas de réponse"; net.ms2.setAttribute("class", "ms" + (net.inetOk ? "" : " bad"));
+  net.n[0].c.setCls("node ok"); net.n[0].sub.txt = n.iface ? `interface ${n.iface}` : "";
+  net.n[1].c.setCls("node " + (n.gateway ? (net.gwOk ? "ok" : "bad") : "bad")); net.n[1].sub.txt = n.gateway || "aucune";
+  net.n[2].c.setCls("node " + (net.inetOk ? "ok" : "bad")); net.n[2].sub.txt = n.inet_target || "";
+  net.l1.setCls("link " + (net.gwOk ? "ok" : "bad")); net.l2.setCls("link " + (net.inetOk ? "ok" : "bad"));
+  net.ms1.txt = net.gwOk ? nf(gw.ms, 1) + " ms" : "pas de réponse"; net.ms1.setCls("ms" + (net.gwOk ? "" : " bad"));
+  net.ms2.txt = net.inetOk ? nf(inet.ms) + " ms" : "pas de réponse"; net.ms2.setCls("ms" + (net.inetOk ? "" : " bad"));
   const wf = (s.inv || {}).wifi, QEN = { excellente: "excellent", bonne: "good", moyenne: "fair", faible: "weak" };
-  net.wifiT.textContent = wf && wf.connected ? T(`Wi-Fi ${nf(wf.band_ghz, 1)} GHz · réception ${wf.quality}`, `Wi-Fi ${nf(wf.band_ghz, 1)} GHz · ${QEN[wf.quality] || wf.quality} signal`) : "";
+  net.wifiT.txt = wf && wf.connected ? T(`Wi-Fi ${nf(wf.band_ghz, 1)} GHz · réception ${wf.quality}`, `Wi-Fi ${nf(wf.band_ghz, 1)} GHz · ${QEN[wf.quality] || wf.quality} signal`) : "";
   const diag = $("#net-diag");
-  if (!n.gateway) { diag.textContent = "Le Mac n'est connecté à aucun réseau : vérifie le Wi-Fi ou le câble."; diag.className = "diag bad"; }
-  else if (!net.inetOk && net.gwOk) { diag.textContent = "La box répond mais pas Internet : le souci vient de la box ou du fournisseur, pas du Mac."; diag.className = "diag bad"; }
-  else if (!net.inetOk) { diag.textContent = "Ni la box ni Internet ne répondent : Wi-Fi, câble ou box."; diag.className = "diag bad"; }
-  else if (!net.gwOk) { diag.textContent = "Internet répond. La box ne répond pas au ping, ce qui est courant (filtrage) et sans gravité."; diag.className = "diag"; }
-  else { diag.textContent = "Tout répond : le Mac, la box et Internet."; diag.className = "diag"; }
+  if (!n.gateway) { diag.txt = "Le Mac n'est connecté à aucun réseau : vérifie le Wi-Fi ou le câble."; diag.cn = "diag bad"; }
+  else if (!net.inetOk && net.gwOk) { diag.txt = "La box répond mais pas Internet : le souci vient de la box ou du fournisseur, pas du Mac."; diag.cn = "diag bad"; }
+  else if (!net.inetOk) { diag.txt = "Ni la box ni Internet ne répondent : Wi-Fi, câble ou box."; diag.cn = "diag bad"; }
+  else if (!net.gwOk) { diag.txt = "Internet répond. La box ne répond pas au ping, ce qui est courant (filtrage) et sans gravité."; diag.cn = "diag"; }
+  else { diag.txt = "Tout répond : le Mac, la box et Internet."; diag.cn = "diag"; }
   // énergie
   setK("sys_w", p.sys, 1); setK("dc_in", p.dc_in, 1);
   const pw = [["CPU", p.cpu, "cobalt"], ["GPU", p.gpu, "gpu"], ["RAM", p.ram, "teal"], ["Neural Engine", p.ane, "amber"], ["Puce (total)", p.chip, "cobalt"]];
   const maxW = Math.max(5, ...pw.map(x => x[1] || 0));
-  $("#power-bars").innerHTML = pw.map(([l, v, c]) => `<div class="pb"><span>${l}</span><div class="bar"><i style="width:${100 * (v || 0) / maxW}%;background:${C[c]}"></i></div><b>${v == null ? "—" : nf(v, 2) + " W"}</b></div>`).join("");
-  $("#power-note").textContent = (p.chip != null && p.chip < 0.5) ? "Au repos, une puce M2 consomme moins d'un demi-watt : c'est normal. Lance une vidéo ou un jeu et les barres montent." : "";
+  $("#power-bars").htmlIf = pw.map(([l, v, c]) => `<div class="pb"><span>${l}</span><div class="bar"><i style="width:${100 * (v || 0) / maxW}%;background:${C[c]}"></i></div><b>${v == null ? "—" : nf(v, 2) + " W"}</b></div>`).join("");
+  $("#power-note").txt = (p.chip != null && p.chip < 0.5) ? "Au repos, une puce M2 consomme moins d'un demi-watt : c'est normal. Lance une vidéo ou un jeu et les barres montent." : "";
   const bp = p.battery_pct;
-  $("#batt-pct").textContent = bp == null ? "—" : bp + " %";
+  $("#batt-pct").txt = bp == null ? "—" : bp + " %";
   const bf = $("#batt-fill"); bf.style.width = (bp || 0) + "%"; bf.classList.toggle("charging", !!p.charging);
   bf.style.backgroundColor = bp == null ? C.ink3 : bp <= 10 ? C.red : bp <= 20 ? C.amber : C.teal;
-  $("#batt-state").textContent = p.charging ? "En charge." : p.plugged ? "Branché, charge en pause (macOS gère la charge optimisée)." : "Sur batterie.";
-  renderFans(s.fans); renderSmart(sm, s.status.smart); renderPower(s); renderInv(s); renderSynDisk(s); renderSynChip(s); renderPlugged(s); if (view === "memory") { renderVerdict(); renderViz(); }
+  $("#batt-state").txt = p.charging ? "En charge." : p.plugged ? "Branché, charge en pause (macOS gère la charge optimisée)." : "Sur batterie.";
+  if (view === "energy") { renderFans(s.fans); renderSmart(sm, s.status.smart); renderSynChip(s); }
+  renderPower(s); renderInv(s);
+  if (view === "storage") renderSynDisk(s);
+  if (["power", "storage", "network"].includes(view)) renderPlugged(s); if (view === "memory") { renderVerdict(); renderViz(); }
   // alertes
   const al = $("#alerts"), sig = JSON.stringify(s.alerts.map(a => a.msg));
   if (al.dataset.sig !== sig) { al.dataset.sig = sig;
@@ -1072,17 +1061,17 @@ function renderFans(fans) {
   }
   fans.forEach((f, i) => {
     const rot = box.querySelectorAll(".rotor")[i], frac = f.max_rpm ? f.rpm / f.max_rpm : 0;
-    $(`[data-fan="${i}"]`, box).textContent = nf(f.rpm) + " tr/min";
-    $(`[data-fanm="${i}"]`, box).textContent = f.rpm ? `${nf(frac * 100)} % du maximum (${nf(f.max_rpm)} tr/min)` : "À l'arrêt : le Mac est assez frais pour s'en passer.";
+    $(`[data-fan="${i}"]`, box).txt = nf(f.rpm) + " tr/min";
+    $(`[data-fanm="${i}"]`, box).txt = f.rpm ? `${nf(frac * 100)} % du maximum (${nf(f.max_rpm)} tr/min)` : "À l'arrêt : le Mac est assez frais pour s'en passer.";
     rot.style.animationPlayState = f.rpm > 0 ? "running" : "paused";
     rot.style.animationDuration = (1.4 - Math.min(1, frac) * 1.2).toFixed(2) + "s";
   });
 }
 function renderSmart(sm, status) {
   const el = $("#smart");
-  if (!sm) { el.innerHTML = `<p class="hint">${esc(status)}.</p><p class="hint">Pour lire la santé du SSD (usure, erreurs, température), place <code>smartctl</code> dans le dossier <code>bin</code> d'Auspex.</p>`; return; }
+  if (!sm) { el.htmlIf = `<p class="hint">${esc(status)}.</p><p class="hint">Pour lire la santé du SSD (usure, erreurs, température), place <code>smartctl</code> dans le dossier <code>bin</code> d'Auspex.</p>`; return; }
   const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
-  el.innerHTML = kv("Modèle", esc(sm.model)) + kv("Verdict SMART", sm.passed ? "OK" : "Échec") + kv("Usure", nf(sm.wear_pct) + " %") +
+  el.htmlIf = kv("Modèle", esc(sm.model)) + kv("Verdict SMART", sm.passed ? "OK" : "Échec") + kv("Usure", nf(sm.wear_pct) + " %") +
     kv("Température", nf(sm.temp) + " °C") + kv("Données écrites", nf(sm.written_tb, 1) + " To") + kv("Heures d'allumage", nf(sm.power_on_hours)) +
     kv("Erreurs média", nf(sm.media_errors));
 }
@@ -1096,7 +1085,7 @@ function liveState() {
   let cls = "live ok", txt = "en direct";
   if (Date.now() - lastMsg > 8000) { cls = "live bad"; txt = "plus de mesures"; }
   else if (mm && mm !== "ok") { cls = "live warn"; txt = "capteurs en relance"; }
-  $("#live").className = cls; $("#live span").textContent = txt;
+  $("#live").cn = cls; $("#live span").txt = txt;
 }
 setInterval(liveState, 3000);
 function connect() {
@@ -1107,16 +1096,16 @@ function connect() {
       return;
     }
     lostServer = false; lastMsg = Date.now();
-    $("#live").className = "live ok"; $("#live span").textContent = "en direct"; };
-  es.onmessage = e => { lastMsg = Date.now(); onSnap(JSON.parse(e.data)); render(); liveState(); };
-  es.onerror = () => { lostServer = true; $("#live").className = "live bad"; $("#live span").textContent = "serveur arrêté"; };
+    $("#live").cn = "live ok"; $("#live span").txt = "en direct"; };
+  es.onmessage = e => { lastMsg = Date.now(); onSnap(JSON.parse(e.data)); if (!document.hidden) render(); liveState(); };   // fenêtre cachée : on garde les mesures, sans redessiner
+  es.onerror = () => { lostServer = true; $("#live").cn = "live bad"; $("#live span").txt = "serveur arrêté"; };
 }
 fetch("/api/history").then(r => {
   if (r.status === 403) { noAccess(); throw new Error("403"); }
   return r.json();
 }).then(list => { list.forEach(onSnap); render(); connect(); }).catch(e => { if (e.message !== "403") connect(); });
 function noAccess() {
-  $("#live").className = "live bad"; $("#live span").textContent = "accès refusé";
+  $("#live").cn = "live bad"; $("#live span").txt = "accès refusé";
   toast("Cette page n'a pas la clé d'accès d'Auspex. Ouvre Auspex depuis son icône, ou relance start.command.", "err", 600000);
 }
 
@@ -1141,19 +1130,19 @@ function animating() {
     (view === "power" && (flow.dots.length > 0 || flow.pin > 0.3 || flow.sys > 0.3)) || synBusy();
 }
 function frame(t) {
-  if (t - prevT < 38) { requestAnimationFrame(frame); return; }   // ~25 images/s suffisent
+  if (t - prevT < 48) { requestAnimationFrame(frame); return; }   // ~20 images/s suffisent et ménagent la batterie
   const dt = Math.min(0.1, (t - prevT) / 1000); prevT = t;
   // graphiques : redessinés seulement quand une mesure arrive (1 fois/s), pour ne pas charger le GPU qu'on mesure
   if (dirty) { dirty = false; for (const c of charts) if (c.c.offsetParent) c.draw(0); }
   Auspex.frame();
-  for (const [el, tw] of tweens) { el.textContent = tw.fmt ? tw.fmt(tw.val()) : nf(tw.val(), tw.dec); if (performance.now() - tw.t0 > 380) tweens.delete(el), el.textContent = tw.fmt ? tw.fmt(tw.to) : nf(tw.to, tw.dec); }
+  for (const [el, tw] of tweens) { el.txt = tw.fmt ? tw.fmt(tw.val()) : nf(tw.val(), tw.dec); if (performance.now() - tw.t0 > 380) tweens.delete(el), el.txt = tw.fmt ? tw.fmt(tw.to) : nf(tw.to, tw.dec); }
   if (view === "network") netFrame(dt);
   if (view === "power") flowFrame(dt);
   for (const sy of syns) if (sy.view === view) synFrame(sy, dt);
   if (!REDUCED && !document.hidden && (dirty || animating())) requestAnimationFrame(frame); else rafOn = false;
 }
 kick();
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { dirty = true; kick(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { render(); dirty = true; kick(); } });
 
 // ---------------------------------------------------------------- applis ouvertes
 const pendingQuit = new Map();
@@ -1185,7 +1174,7 @@ function renderApps(r) {
   idleApps = r.apps.filter(a => a.quittable && !a.active && a.cpu < 1 && a.rss >= 250 * 1024 ** 2);
   const ib = $("#apps-idle");
   ib.hidden = !idleApps.length;
-  ib.textContent = T(`Fermer les applis endormies (${idleApps.length}, ${fmtBytes(idleApps.reduce((t, a) => t + a.rss, 0))})…`,
+  ib.txt = T(`Fermer les applis endormies (${idleApps.length}, ${fmtBytes(idleApps.reduce((t, a) => t + a.rss, 0))})…`,
     `Quit idle apps (${idleApps.length}, ${fmtBytes(idleApps.reduce((t, a) => t + a.rss, 0))})…`);
   $("#procs").innerHTML = r.procs.map(p => `<div class="proc"><span title="${esc(p.name)}">${esc(p.name)}</span><b>${fmtBytes(p.rss)}</b></div>`).join("");
   $$("[data-quit]").forEach(b => b.addEventListener("click", () => quitApp(r.apps.find(a => a.pid === +b.dataset.quit), false)));
@@ -1214,7 +1203,7 @@ $("#apps-idle").addEventListener("click", () => memClean());
 
 // ---------------------------------------------------------------- purge (cache disque)
 async function loadVm() {
-  try { const v = await (await fetch("/api/vm")).json(); $("#purge-cache").textContent = fmtBytes(v.cache); return v; }
+  try { const v = await (await fetch("/api/vm")).json(); $("#purge-cache").txt = fmtBytes(v.cache); return v; }
   catch (e) { return null; }
 }
 $("#purge-btn").addEventListener("click", async () => {
@@ -1225,7 +1214,7 @@ $("#purge-btn").addEventListener("click", async () => {
      <p>macOS va te demander ton mot de passe dans sa propre fenêtre : Auspex ne le voit pas.</p>`,
     [{ label: "Annuler", value: false }, { label: "Purger", value: true, cls: "primary" }]);
   if (!ok) return;
-  const b = $("#purge-btn"), out = $("#purge-result"); b.disabled = true; b.textContent = "En attente du mot de passe…";
+  const b = $("#purge-btn"), out = $("#purge-result"); b.disabled = true; b.txt = "En attente du mot de passe…";
   try {
     const r = await post("/api/purge", { confirm: "PURGE" });
     if (r.ok) {
@@ -1234,7 +1223,7 @@ $("#purge-btn").addEventListener("click", async () => {
       toast(msg, "ok", 10000);
     } else toast(esc(r.msg), "err");
   } catch (e) { /* toast déjà affiché */ }
-  b.disabled = false; b.textContent = "Purger…"; loadVm();
+  b.disabled = false; b.txt = "Purger…"; loadVm();
 });
 
 // ---------------------------------------------------------------- stockage
@@ -1247,14 +1236,14 @@ const ICONS = {
 const sel = new Map();   // id -> item
 let scanData = null;
 async function startScan() {
-  const btn = $("#scan-btn"); btn.disabled = true; btn.textContent = "Analyse en cours…";
+  const btn = $("#scan-btn"); btn.disabled = true; btn.txt = "Analyse en cours…";
   $("#scan-prog").hidden = false;
   await post("/api/scan");
   const poll = async () => {
     const st = await (await fetch("/api/scan")).json();
-    $("#scan-bar").style.width = st.progress * 100 + "%"; $("#scan-step").textContent = st.step;
+    $("#scan-bar").style.width = st.progress * 100 + "%"; $("#scan-step").txt = st.step;
     if (st.running) return setTimeout(poll, 400);
-    btn.disabled = false; btn.textContent = "Relancer l'analyse";
+    btn.disabled = false; btn.txt = "Relancer l'analyse";
     setTimeout(() => { $("#scan-prog").hidden = true; }, 800);
     if (st.result) { scanData = st.result; sel.clear(); renderCats(); }
   };
@@ -1303,7 +1292,7 @@ function renderCats() {
     const c = scanData.categories.find(x => x.key === b.dataset.all);
     const all = c.items.filter(i => i.trashable).every(i => sel.has(i.id));
     c.items.filter(i => i.trashable).forEach(i => { all ? sel.delete(i.id) : sel.set(i.id, i); const cb = $(`[data-sel="${i.id}"]`); if (cb) cb.checked = !all; });
-    b.textContent = all ? "Tout sélectionner" : "Tout désélectionner"; updateSel(); }));
+    b.txt = all ? "Tout sélectionner" : "Tout désélectionner"; updateSel(); }));
   $$("[data-reveal]", box).forEach(b => b.addEventListener("click", e => { e.preventDefault(); post("/api/reveal", { id: b.dataset.reveal }); }));
   updateSel();
 }
@@ -1344,11 +1333,11 @@ $("#empty-trash").addEventListener("click", async () => {
     [{ label: "Annuler", value: false }, { label: "Vider définitivement", value: true, cls: "danger",
        check: () => $("#confirm-txt").value.trim().toUpperCase() === "VIDER" }]);
   if (!ok) return;
-  const b = $("#empty-trash"); b.disabled = true; b.textContent = "Vidage…";
+  const b = $("#empty-trash"); b.disabled = true; b.txt = "Vidage…";
   try {
     const r = await post("/api/empty-trash", { confirm: "VIDER" });
     toast(r.ok ? `${esc(r.msg)} Place récupérée : <span class="freed">${fmtBytes(Math.max(0, r.free_delta))}</span>` : esc(r.msg), r.ok ? "ok" : "err", 9000);
-  } finally { b.disabled = false; b.textContent = "Vider la Corbeille…"; }
+  } finally { b.disabled = false; b.txt = "Vider la Corbeille…"; }
 });
 
 // ---------------------------------------------------------------- outils de maintenance
@@ -1389,7 +1378,7 @@ async function runTool(t, b) {
     if (!ok) return;
   }
   const card = $("#tool-" + t.id), res = $(".res", card), label = b.textContent;
-  b.disabled = true; b.textContent = t.admin ? "Mot de passe…" : "En cours…";
+  b.disabled = true; b.txt = t.admin ? "Mot de passe…" : "En cours…";
   try {
     const r = await post("/api/tool", { id: t.id, confirm: t.id });
     let html = esc(r.msg || "");
@@ -1398,10 +1387,10 @@ async function runTool(t, b) {
       loadVm();
     }
     if (r.details && r.details.length) html += `<details><summary class="meta">Détails techniques</summary><ul>${r.details.map(d => `<li>${esc(d)}</li>`).join("")}</ul></details>`;
-    res.innerHTML = html; res.className = "res " + (r.ok ? "ok" : "err"); res.hidden = false;
+    res.innerHTML = html; res.cn = "res " + (r.ok ? "ok" : "err"); res.hidden = false;
     toast(r.ok ? `${esc(t.title)} : terminé.` : esc(r.msg), r.ok ? "ok" : "err");
   } catch (e) { /* toast déjà affiché */ }
-  b.disabled = false; b.textContent = label;
+  b.disabled = false; b.txt = label;
 }
 renderTools();
 
@@ -1441,7 +1430,7 @@ async function inspectApp(id) {
       <button class="danger small" id="un-go">Mettre à la Corbeille</button></div>
     ${a.running ? `<p class="hint">Elle est ouverte : quitte-la avant.</p>` : ""}`;
   const sum = () => { const sel = unCur.items.filter(i => $(`[data-uid="${i.id}"]`).checked);
-    $("#un-sum").textContent = `${sel.length} élément(s) · ${fmtBytes(sel.reduce((t, i) => t + (i.size || 0), 0))}`; return sel; };
+    $("#un-sum").txt = `${sel.length} élément(s) · ${fmtBytes(sel.reduce((t, i) => t + (i.size || 0), 0))}`; return sel; };
   $$("[data-uid]").forEach(c => c.addEventListener("change", sum)); sum();
   $("#un-go").addEventListener("click", async () => {
     const sel = sum(); if (!sel.length) return;
@@ -1467,7 +1456,7 @@ const fdur = s => s == null ? "en cours" : s < 60 ? `${Math.round(s)} s` : s < 3
 async function getJSON(u) { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return r.json(); }
 
 // ---------------------------------------------------------------- graphique temporel (historique)
-const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; document.body.appendChild(tip);
+const tip = document.createElement("div"); tip.cn = "tip"; tip.hidden = true; document.body.appendChild(tip);
 function tsChart(canvas, ts, series, o = {}) {
   // hauteur CSS mémorisée une fois : l'attribut height change dès qu'on redimensionne le canevas pour l'écran Retina
   if (!canvas.dataset.h) canvas.dataset.h = canvas.getAttribute("height");
@@ -1532,7 +1521,7 @@ async function loadHistory() {
 }
 function drawHistory() {
   const d = histData; if (!d) return;
-  $("#hist-since").textContent = d.since ? `Historique depuis le ${fdt(d.since, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} · un point = ${d.step >= 3600 ? d.step / 3600 + " h" : d.step / 60 + " min"}` : "L'historique commence : reviens dans quelques minutes.";
+  $("#hist-since").txt = d.since ? `Historique depuis le ${fdt(d.since, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} · un point = ${d.step >= 3600 ? d.step / 3600 + " h" : d.step / 60 + " min"}` : "L'historique commence : reviens dans quelques minutes.";
   const T = d.ts, st = d.step, deg = v => nf(v) + " °C", W = v => nf(v, 1) + " W";
   tsChart($("#hc-temp"), T, [{ vals: d.cpu_t, color: "cobalt", label: "CPU moyenne", fmt: deg }, { vals: d.cpu_t_max, color: "red", label: "CPU pointe", width: 1, fmt: deg }, { vals: d.gpu_t, color: "gpu", label: "GPU", width: 1.2, fmt: deg }], { fmt: deg, span: 10, step: st });
   tsChart($("#hc-mem"), T, [{ vals: d.pressure, color: "cobalt", label: "Pression", fmt: v => nf(v) + " %" }, { vals: d.swap_gb.map(v => v == null ? null : v * 10), color: "amber", label: "Swap", fmt: v => nf(v / 10, 2) + " Go" }], { min: 0, max: 100, fmt: v => nf(v) + " %", step: st });
@@ -1568,7 +1557,19 @@ async function loadWear() {
 let diagData = null, diagFilter = "all", energyH = 24;
 const KIND_LABEL = { crash: "Plantages", memory: "Mémoire saturée", panic: "Paniques", hang: "Blocages", fault: "Erreurs internes", cpu: "Processeur", disk: "Écritures SSD", wakeups: "Réveils" };
 const KIND_DOT = { panic: "bad", crash: "warn", memory: "warn", hang: "warn", fault: "info", cpu: "info", disk: "info", wakeups: "info" };
+async function loadSelf() {
+  let r; try { r = await getJSON("/api/errors"); } catch (e) { return; }
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+  $("#self-kv").innerHTML = kv(T("Mémoire utilisée par le moteur", "Memory used by the engine"), fmtBytes(r.rss))
+    + kv(T("Processeur en moyenne depuis le lancement", "Average CPU since launch"), `${nf(100 * r.cpu_s / Math.max(1, r.up_s), 1)} %`)
+    + kv(T("En marche depuis", "Running for"), `${Math.floor(r.up_s / 3600)} h ${String(Math.floor(r.up_s / 60) % 60).padStart(2, "0")}`);
+  $("#self-err").innerHTML = r.lines.length ? r.lines.map(l => { const [when, where, ...rest] = l.split(" · ");
+      return `<div class="ev"><i class="dot warn"></i><span>${esc(where || "")}<small>${esc(rest.join(" · "))}</small></span><time>${esc(when || "")}</time></div>`; }).join("")
+    : `<p class="empty">${T("Aucune erreur : tout fonctionne.", "No errors: everything works.")}</p>`;
+}
+$("#self-refresh").addEventListener("click", loadSelf);
 async function loadDiag() {
+  loadSelf();
   try { diagData = await getJSON("/api/diag"); } catch (e) { return; }
   const d = diagData;
   const boots = d.boots || [];
@@ -1616,12 +1617,12 @@ const scoreColor = s => s >= 85 ? C.teal : s >= 70 ? C.cobalt : s >= 50 ? C.ambe
 async function loadCheckup() {
   let st; try { st = await getJSON("/api/checkup"); } catch (e) { return; }
   $("#ck-prog").hidden = !st.running; $("#ck-run").disabled = st.running;
-  if (st.running) { $("#ck-bar").style.width = (100 * st.progress) + "%"; $("#ck-step").textContent = st.step; clearTimeout(ckTimer); ckTimer = setTimeout(loadCheckup, 800); }
+  if (st.running) { $("#ck-bar").style.width = (100 * st.progress) + "%"; $("#ck-step").txt = st.step; clearTimeout(ckTimer); ckTimer = setTimeout(loadCheckup, 800); }
   const r = st.result;
   if (r && r.score != null) {
     ckRing(r.score / 100, scoreColor(r.score), String(r.score), "sur 100");
-    $("#ck-grade").textContent = r.grade;
-    $("#ck-when").textContent = `Bilan du ${fdt(r.ts, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}. Il ne modifie rien sur le Mac.`;
+    $("#ck-grade").txt = r.grade;
+    $("#ck-when").txt = `Bilan du ${fdt(r.ts, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}. Il ne modifie rien sur le Mac.`;
     $("#ck-list").innerHTML = r.checks.map(c => `<div class="ck-row"><i class="dot ${c.status === "ok" ? "" : c.status}"></i>
       <b>${esc(c.area)}<small>${esc(c.title)}</small></b>
       <span class="val">${esc(c.value || "—")}<small>${esc(c.advice)}</small></span>
@@ -1692,7 +1693,7 @@ async function loadDupes() {
   let st; try { st = await getJSON("/api/dupes"); } catch (e) { return; }
   dpData = st;
   $("#dp-prog").hidden = !st.running; $("#dp-scan").disabled = st.running;
-  if (st.running) { $("#dp-bar").style.width = (100 * st.progress) + "%"; $("#dp-step").textContent = st.phase; clearTimeout(dpTimer); dpTimer = setTimeout(loadDupes, 700); return; }
+  if (st.running) { $("#dp-bar").style.width = (100 * st.progress) + "%"; $("#dp-step").txt = st.phase; clearTimeout(dpTimer); dpTimer = setTimeout(loadDupes, 700); return; }
   if (!st.done) { $("#dp-out").innerHTML = ""; return; }
   const g = st.groups || [], o = st.old || [];
   $("#dp-out").innerHTML = `<p class="hint">${st.scanned} fichiers de plus de 1 Mo examinés en ${nf(st.elapsed, 1)} s${st.partial ? " (analyse arrêtée au bout de 2 min : relance-la pour la suite)" : ""}.</p>`
@@ -1707,7 +1708,7 @@ async function loadDupes() {
       : `<p class="empty">Aucun.</p>`)
     + ((g.length || o.length) ? `<div class="dp-foot"><span class="hint" id="dp-sum"></span><button class="primary" id="dp-trash">Mettre à la Corbeille</button></div>` : "");
   const sum = () => { const ids = $$("[data-dp]:checked").map(c => c.dataset.dp); const all = [...g.flatMap(x => x.files.map(f => ({ id: f.id, size: x.size }))), ...o.map(f => ({ id: f.id, size: f.size }))];
-    const tot = all.filter(a => ids.includes(a.id)).reduce((t, a) => t + a.size, 0); if ($("#dp-sum")) $("#dp-sum").textContent = `${ids.length} fichier(s) · ${fmtBytes(tot)}`; return { ids, tot }; };
+    const tot = all.filter(a => ids.includes(a.id)).reduce((t, a) => t + a.size, 0); if ($("#dp-sum")) $("#dp-sum").txt = `${ids.length} fichier(s) · ${fmtBytes(tot)}`; return { ids, tot }; };
   $$("[data-dp]").forEach(c => c.addEventListener("change", sum)); sum();
   const btn = $("#dp-trash");
   if (btn) btn.addEventListener("click", async () => {
@@ -1852,7 +1853,7 @@ async function loadSettings() {
   paintLook();
   try { setSrv = await getJSON("/api/settings"); } catch (e) { return; }
   setDraft = JSON.parse(JSON.stringify(setSrv.values));
-  $("#set-ver").textContent = `Auspex ${setSrv.version} · réglages de l'apparence gardés sur ce Mac, les autres dans ~/Library/Application Support/Auspex.`;
+  $("#set-ver").txt = `Auspex ${setSrv.version} · réglages de l'apparence gardés sur ce Mac, les autres dans ~/Library/Application Support/Auspex.`;
   paintSrv();
   const st = await appPrefs("get");
   if (st) $$("[data-app-pref]").forEach(i => { i.checked = !!st[i.dataset.appPref]; });
@@ -1899,7 +1900,7 @@ $("#set-reset").addEventListener("click", async () => {
 });
 
 $("#set-update").addEventListener("click", () => appPrefs("checkUpdate"));
-if (IN_APP) appPrefs("get").then(st => { if (st && st.version) $("#set-appver").textContent = st.version; });
+if (IN_APP) appPrefs("get").then(st => { if (st && st.version) $("#set-appver").txt = st.version; });
 
 // ---------------------------------------------------------------- raccourcis clavier
 const KEY_VIEWS = ["overview", "memory", "storage", "network", "energy", "power", "history", "diag", "checkup"];
@@ -1913,26 +1914,26 @@ document.addEventListener("keydown", e => {
 
 // ---------------------------------------------------------------- test de débit
 $("#speed-btn").addEventListener("click", async () => {
-  const b = $("#speed-btn"), out = $("#speed-val"); b.disabled = true; b.textContent = "Mesure…";
-  let fake = 0; const spin = setInterval(() => { out.textContent = nf(fake = (fake + 37) % 900); }, 60);
+  const b = $("#speed-btn"), out = $("#speed-val"); b.disabled = true; b.txt = "Mesure…";
+  let fake = 0; const spin = setInterval(() => { out.txt = nf(fake = (fake + 37) % 900); }, 60);
   try {
     const r = await post("/api/speedtest");
     clearInterval(spin);
-    if (r.ok) { out.textContent = nf(r.mbps, 0); toast(`Débit : ${nf(r.mbps, 1)} Mbit/s (${nf(r.mb, 0)} Mo en ${nf(r.seconds, 1)} s, réponse en ${r.ttfb_ms} ms)`); }
-    else { out.textContent = "—"; toast(esc(r.msg), "err"); }
-  } catch (e) { clearInterval(spin); out.textContent = "—"; }
-  b.disabled = false; b.textContent = "Relancer le test";
+    if (r.ok) { out.txt = nf(r.mbps, 0); toast(`Débit : ${nf(r.mbps, 1)} Mbit/s (${nf(r.mb, 0)} Mo en ${nf(r.seconds, 1)} s, réponse en ${r.ttfb_ms} ms)`); }
+    else { out.txt = "—"; toast(esc(r.msg), "err"); }
+  } catch (e) { clearInterval(spin); out.txt = "—"; }
+  b.disabled = false; b.txt = "Relancer le test";
 });
 
 // ---------------------------------------------------------------- arrêt
-if (IN_APP) $("#quit-auspex").textContent = "Quitter Auspex";
+if (IN_APP) $("#quit-auspex").txt = "Quitter Auspex";
 $("#quit-auspex").addEventListener("click", async () => {
   if (IN_APP) { window.webkit.messageHandlers.auspex.postMessage("quit"); return; }   // l'app arrête aussi le serveur
   const ok = await modal("Arrêter Auspex ?", "<p>Le serveur et macmon s'arrêtent. Relance Auspex depuis son icône pour le rouvrir.</p>",
     [{ label: "Annuler", value: false }, { label: "Arrêter", value: true, cls: "primary" }]);
   if (!ok) return;
   await post("/api/shutdown").catch(() => {});
-  es && es.close(); $("#live").className = "live bad"; $("#live span").textContent = "Auspex arrêté";
+  es && es.close(); $("#live").cn = "live bad"; $("#live span").txt = "Auspex arrêté";
   toast("Auspex est arrêté. Tu peux fermer cette fenêtre.");
 });
 
