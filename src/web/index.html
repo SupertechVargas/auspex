@@ -15,15 +15,18 @@
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5"/><path d="M9 19l4-5 3 3 4-6 3 4"/></svg>
       <div><b>Auspex</b><small id="model">Mac</small></div>
     </div>
+    <div class="nav-group">En direct</div>
     <a href="#overview" class="nav on" data-view="overview"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zm0 7h6v-5H4zm10 0h6v-9h-6zm0-16v5h6V4z"/></svg>Vue d'ensemble</a>
     <a href="#memory" class="nav" data-view="memory"><svg viewBox="0 0 24 24"><path d="M3 7h18v10H3zM7 7v10M11 7v10M15 7v10M3 20h2M19 20h2"/></svg>Mémoire et applis</a>
     <a href="#storage" class="nav" data-view="storage"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Stockage</a>
     <a href="#network" class="nav" data-view="network"><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.2"/></svg>Réseau</a>
     <a href="#energy" class="nav" data-view="energy"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Énergie et capteurs</a>
     <a href="#power" class="nav" data-view="power"><svg viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>Alimentation et ports</a>
+    <div class="nav-group">Suivi et santé</div>
     <a href="#history" class="nav" data-view="history"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg>Historique</a>
     <a href="#diag" class="nav" data-view="diag"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>Diagnostic</a>
     <a href="#checkup" class="nav" data-view="checkup"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Bilan de santé</a>
+    <div class="nav-group">Entretien</div>
     <a href="#tools" class="nav" data-view="tools"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3 17.7 6.3 21l6.3-6.3a4 4 0 0 0 5.1-5.4l-2.5 2.5-2.6-.6-.6-2.6z"/></svg>Outils de maintenance</a>
     <div class="side-foot">
       <a href="#settings" class="nav" data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Réglages</a>
@@ -181,12 +184,12 @@
         <p class="hint">Les points montrent ce que tes applis lisent (en bleu) et écrivent (en orange) sur le SSD. À droite, l'épaisseur de chaque tuyau suit la place qu'il prend.</p>
       </div>
 
-      <div class="panel">
-        <div class="panel-head"><h2>Comment ton SSD est découpé</h2><span class="hint" style="margin:0" id="vol-total"></span></div>
+      <details class="panel fold">
+        <summary><h2>Comment ton SSD est découpé</h2><span class="hint" style="margin:0" id="vol-total"></span></summary>
         <div class="bar stack tall" id="vol-bar"></div>
         <div class="legend" id="vol-legend"></div>
         <p class="hint" id="vol-note"></p>
-      </div>
+      </details>
 
       <div class="panel" id="fmap-panel" hidden>
         <div class="panel-head"><h2>Où va la place dans tes dossiers</h2><span class="hint" style="margin:0">d'après la dernière analyse</span></div>
@@ -250,6 +253,16 @@
         </div>
         <div class="speed-out"><b id="speed-val">—</b><span>Mbit/s</span></div>
         <button class="primary" id="speed-btn">Lancer le test</button>
+      </div>
+      <div class="hw-grid">
+        <div class="panel">
+          <h2>Wi-Fi</h2>
+          <div id="hw-wifi"><p class="empty">Lecture en cours…</p></div>
+        </div>
+        <div class="panel">
+          <h2>Bluetooth</h2>
+          <div id="hw-bt"><p class="empty">Lecture en cours…</p></div>
+        </div>
       </div>
       <div class="row-btns"><button class="ghost" data-settings="network">Réglages Réseau de macOS</button></div>
     </section>
@@ -327,14 +340,6 @@
         <p class="hint" id="plugged-note"></p>
       </div>
       <div class="hw-grid">
-        <div class="panel">
-          <h2>Wi-Fi</h2>
-          <div id="hw-wifi"><p class="empty">Lecture en cours…</p></div>
-        </div>
-        <div class="panel">
-          <h2>Bluetooth</h2>
-          <div id="hw-bt"><p class="empty">Lecture en cours…</p></div>
-        </div>
         <div class="panel">
           <h2>Écrans</h2>
           <div id="hw-disp"><p class="empty">Lecture en cours…</p></div>

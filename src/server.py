@@ -495,6 +495,18 @@ def build_snapshot(st: State, cfg: dict) -> dict:
                 alerts.append({"key": "net", "level": "crit", "msg": "Ni la box ni Internet ne répondent → Wi-Fi, câble ou box"})
         lvl(inet.get("ms"), th["inet_ms"], "inet_ms", "Latence Internet", " ms")
         lvl(inet.get("loss_pct"), th["net_loss_pct"], "inet_loss", "Pertes Internet", "%")
+    # alertes tirées de l'inventaire (mises à jour toutes les 20 s)
+    im = (inv or {}).get("mem") or {}
+    so = (im.get("rates") or {}).get("swapout")
+    if so is not None and so > 100 * 1024**2:
+        alerts.append({"key": "swapout", "level": "warn",
+                       "msg": f"Le Mac écrit {so / 1024**2:.0f} Mo/min de mémoire sur le SSD : ferme une grosse appli"})
+    for g in ((inv or {}).get("growing") or [])[:2]:
+        alerts.append({"key": f"leak_{g['name']}", "level": "warn",
+                       "msg": f"{g['name']} grossit sans arrêt (+{g['grow'] / 1024**2:.0f} Mo en {g['minutes']} min) : la redémarrer libère sa mémoire"})
+    cond = ((inv or {}).get("power") or {}).get("condition")
+    if cond and str(cond).lower() not in ("normal", "good", "bon"):
+        alerts.append({"key": "batt_cond", "level": "warn", "msg": f"Batterie : macOS indique « {cond} »"})
     if status["macmon"] not in ("ok", "démo"):
         alerts.append({"key": "macmon", "level": "warn", "msg": f"Capteurs : {status['macmon']}"})
     n = cfg.get("_notice")

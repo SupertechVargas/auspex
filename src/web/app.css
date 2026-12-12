@@ -687,3 +687,14 @@ main { padding: 22px 32px 90px; min-width: 0; }
 .plug b { font-size: 13.5px; } .plug > div > small { display: block; color: var(--ink-3); font-size: 12px; margin-top: 1px; }
 .plug-kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin-top: 8px; font-size: 12.5px; }
 .plug-kv span { color: var(--ink-2); } .plug-kv b { font-weight: 500; font-size: 12.5px; }
+
+/* --- menu classé et blocs repliables --- */
+.nav-group { font-size: 11.5px; font-weight: 600; color: var(--ink-3); padding: 14px 12px 4px; }
+.nav-group:first-of-type { padding-top: 6px; }
+details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2 { margin: 0; display: flex; align-items: center; gap: 8px; }
+details.fold > summary h2::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); transform: rotate(-45deg); transition: transform .2s; }
+details.fold[open] > summary h2::before { transform: rotate(45deg); }
+details.fold[open] > summary { margin-bottom: 12px; }
+@media (max-width: 900px) { .nav-group { display: none; } }
