@@ -188,6 +188,7 @@
         <div class="disk-side">
           <h2><span data-k="disk_free">—</span> Go libres sur <span data-k="disk_total">—</span> Go</h2>
           <p class="hint">Volume de données de macOS. Le chiffre bouge en direct quand tu libères de la place.</p>
+          <div class="kv"><span>Que macOS libère tout seul s'il manque de place</span><b id="disk-purge">—</b></div>
           <div class="kv"><span>Lecture</span><b data-k="disk_r">—</b></div>
           <div class="kv"><span>Écriture</span><b data-k="disk_w">—</b></div>
           <div class="kv"><span>Santé du SSD</span><b id="smart-short">—</b></div>
@@ -213,8 +214,9 @@
       </details>
 
       <div class="panel" id="fmap-panel" hidden>
-        <div class="panel-head"><h2>Où va la place dans tes dossiers</h2><span class="hint" style="margin:0">d'après la dernière analyse</span></div>
+        <div class="panel-head"><h2>Où va la place dans tes dossiers</h2><span class="hint" style="margin:0">d'après la dernière analyse · clique sur un dossier pour l'ouvrir</span></div>
         <div id="fmap"></div>
+        <div id="fmap-drill" hidden></div>
         <p class="hint">Les dossiers protégés par macOS (Mail, Messages, Photos, données des applis en bac à sable) ne sont pas comptés : les lire ferait apparaître des demandes d'autorisation.</p>
       </div>
 
@@ -356,7 +358,7 @@
               <div class="kv"><span>Charge restante</span><b id="bh-rem">—</b></div>
               <div class="kv"><span>État selon macOS</span><b id="bh-cond">—</b></div>
               <div class="kv"><span>Température de la batterie</span><b id="bh-temp">—</b></div>
-              <div class="kv"><span>Plus chaude et plus froide de sa vie</span><b id="bh-life">—</b></div>
+              <div class="kv"><span>Plus chaude de sa vie</span><b id="bh-life">—</b></div>
               <div class="kv"><span>Équilibre des cellules</span><b id="bh-cells">—</b></div>
             </div></div>
           <p class="hint" id="bh-note"></p>
@@ -416,6 +418,12 @@
       <div class="diag-grid">
         <div class="panel"><h2>Redémarrages</h2><div id="dg-boots"><p class="empty">Chargement…</p></div></div>
         <div class="panel"><h2>Coupures réseau</h2><p class="hint">Horodatées à la seconde : utiles face à ton fournisseur. « Box » = le Mac ne joint plus la box ; « Internet » = la box répond mais Internet non.</p><div id="dg-out"></div></div>
+      </div>
+      <div class="panel" id="sleep-panel">
+        <div class="panel-head"><h2>Veille et batterie la nuit</h2><span class="hint" style="margin:0">7 derniers jours</span></div>
+        <div id="sl-block"></div>
+        <div id="sl-nights"><p class="empty">Lecture du journal de veille…</p></div>
+        <p class="hint">Pendant la veille, macOS réveille le Mac en douce (« réveils discrets ») pour relever les mails, faire les sauvegardes et les mises à jour. Perdre 1 à 2 % par nuit est normal ; au-delà, une appli ou un réglage empêche le Mac de vraiment dormir.</p>
       </div>
       <div class="panel"><div class="panel-head"><h2>Ce qui consomme l'énergie</h2>
           <div class="seg small" id="dg-eseg"><button data-h="24" class="on">24 h</button><button data-h="168">7 jours</button></div></div>

@@ -187,3 +187,77 @@ def reveal_report(idx_ts: float) -> bool:
             subprocess.run(["/usr/bin/open", "-R", r["file"]], timeout=10)
             return True
     return False
+
+
+# ------------------------------------------------------------------ veille : qui l'empêche, et ce que coûte la nuit
+SYSTEM_SLEEP_KEYS = ("PreventUserIdleSystemSleep", "PreventSystemSleep", "NoIdleSleepAssertion")
+DISPLAY_SLEEP_KEYS = ("PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion")
+
+
+def sleep_blockers() -> list[dict]:
+    """Applis qui empêchent la mise en veille en ce moment (pmset -g assertions, sans droits). macOS lui-même est ignoré."""
+    try:
+        txt = subprocess.run(["/usr/bin/pmset", "-g", "assertions"], capture_output=True, text=True, timeout=10).stdout
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for ln in txt.splitlines():
+        m = re.match(r'\s*pid (\d+)\((.+?)\): \[[^\]]*\] ([\d:]+) (\w+) named: "(.*?)"', ln)
+        if not m:
+            continue
+        pid, proc, dur, kind, name = m.groups()
+        if proc in ("powerd", "WindowServer", "coreaudiod", "hidd") or kind not in SYSTEM_SLEEP_KEYS + DISPLAY_SLEEP_KEYS:
+            continue
+        out.append({"pid": int(pid), "proc": proc, "since": dur, "what": "écran" if kind in DISPLAY_SLEEP_KEYS else "Mac",
+                    "reason": name[:120]})
+    return out
+
+
+_sleep_cache: dict = {"t": 0.0, "v": None}
+
+
+def sleep_report(days: int = 7) -> dict:
+    """Nuits sur batterie : % perdu pendant la veille et réveils en douce (pmset -g log, ~5 s : gardé 30 min)."""
+    if _sleep_cache["v"] is not None and time.time() - _sleep_cache["t"] < 1800:
+        return _sleep_cache["v"]
+    try:
+        txt = subprocess.run(["/usr/bin/pmset", "-g", "log"], capture_output=True, text=True, timeout=40).stdout
+    except Exception:  # noqa: BLE001
+        return {"sessions": [], "dark": 0, "reasons": []}
+    t0 = time.time() - days * 86400
+    sessions, cur, dark, reasons = [], None, 0, {}
+    for ln in txt.splitlines():
+        m = re.match(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) [+-]\d{4} (Sleep|Wake|DarkWake)\s+(.*)$", ln)
+        if not m:
+            continue
+        try:
+            ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
+        except ValueError:
+            continue
+        if ts < t0:
+            continue
+        kind, rest = m.group(2), m.group(3)
+        if rest.startswith("Requests"):      # « Wake Requests » : une liste de réveils prévus, pas un réveil
+            continue
+        ch = re.search(r"Using (?:BATT|Batt|AC) \(Charge:\s*(\d+)%\)", rest)
+        on_batt = "Using BATT" in rest or "Using Batt" in rest
+        pct = int(ch.group(1)) if ch else None
+        if kind == "Sleep" and "Maintenance Sleep" not in rest:
+            cur = {"start": ts, "pct": pct, "batt": on_batt, "dark": 0}
+        elif kind == "DarkWake":
+            dark += 1
+            if cur:
+                cur["dark"] += 1
+            r = re.search(r"due to (.+?)(?: Using|$)", rest)
+            if r:
+                key = re.sub(r"\(0x[0-9a-f]+\)|/", " ", r.group(1)).split()[0][:40]
+                reasons[key] = reasons.get(key, 0) + 1
+        elif kind == "Wake" and cur:
+            hours = (ts - cur["start"]) / 3600
+            if cur["batt"] and on_batt and cur["pct"] is not None and pct is not None and hours >= 1:
+                sessions.append({"start": cur["start"], "hours": round(hours, 1), "lost": cur["pct"] - pct, "dark": cur["dark"]})
+            cur = None
+    top = sorted(reasons.items(), key=lambda x: -x[1])[:4]
+    res = {"sessions": sessions[-10:], "dark": dark, "reasons": [{"name": k, "count": v} for k, v in top], "days": days}
+    _sleep_cache.update(t=time.time(), v=res)
+    return res

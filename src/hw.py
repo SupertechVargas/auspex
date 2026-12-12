@@ -119,7 +119,7 @@ def read_battery_extra() -> dict | None:
             "cells_mv": cells or None,
             "cell_spread_mv": max(cells) - min(cells) if len(cells) > 1 else None,
             "life_max_c": deg(life.get("MaximumTemperature")),
-            "life_min_c": deg(life.get("MinimumTemperature")),
+            # MinimumTemperature n'est pas affichée : valeur non vérifiable (−10,9 °C relevé, peut-être non initialisée)
             "life_avg_c": deg(life.get("AverageTemperature")),
         }
     except Exception:  # noqa: BLE001

@@ -1066,3 +1066,65 @@ def net_by_app() -> dict:
             a["out_bps"] += max(0, bo - p[2]) / dt
     apps = sorted(agg.values(), key=lambda a: -(a["in_bps"] + a["out_bps"] + (a["in"] + a["out"]) * 1e-9))
     return {"ready": bool(prev) and 0 < dt < 30, "apps": [a for a in apps if a["in"] + a["out"] > 0][:10], **net_details()}
+
+
+# ------------------------------------------------------------------ explorer un dossier (comme DaisyDisk), lecture seule
+def _map_roots() -> list[Path]:
+    return [HOME / rel for rel, _ in MAP_HOME + MAP_LIBRARY] + [Path("/Applications")]
+
+
+def _allowed_folder(p: str) -> Path | None:
+    """Seulement sous un dossier de la carte, sans lien symbolique qui sortirait de là."""
+    try:
+        real = Path(os.path.expanduser(p)).resolve()
+    except (OSError, RuntimeError):
+        return None
+    for r in _map_roots():
+        try:
+            rr = r.resolve()
+        except OSError:
+            continue
+        if real == rr or rr in real.parents:
+            return real if real.is_dir() else None
+    return None
+
+
+def folder_children(p: str) -> dict:
+    real = _allowed_folder(p)
+    if not real:
+        return {"ok": False, "msg": "Dossier non autorisé."}
+    deadline = time.time() + 20
+    items, files_size, files_n = [], 0, 0
+    try:
+        entries = list(os.scandir(real))
+    except OSError as e:
+        return {"ok": False, "msg": f"Lecture impossible ({e.strerror})."}
+    for e in entries:
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if stat.S_ISDIR(st.st_mode):
+            items.append({"name": e.name, "dir": not e.name.endswith((".app", ".photoslibrary", ".bundle")),
+                          "size": tree_size(Path(e.path), deadline)})
+        else:
+            files_size += st.st_blocks * 512; files_n += 1
+            items.append({"name": e.name, "dir": False, "size": st.st_blocks * 512})
+    items.sort(key=lambda x: -x["size"])
+    shown = items[:12]
+    rest = sum(x["size"] for x in items[12:])
+    home = str(HOME)
+    disp = str(real).replace(home, "~", 1) if str(real).startswith(home) else str(real)
+    return {"ok": True, "path": disp, "items": shown, "rest": rest, "rest_n": max(0, len(items) - 12),
+            "partial": time.time() > deadline}
+
+
+def reveal_folder_item(p: str) -> bool:
+    real = _allowed_folder(str(Path(os.path.expanduser(p)).parent))
+    if not real:
+        return False
+    target = real / Path(p).name
+    if not target.exists():
+        return False
+    subprocess.run(["/usr/bin/open", "-R", str(target)], timeout=10)
+    return True

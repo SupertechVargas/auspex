@@ -365,7 +365,7 @@ function renderPower(s) {
     const bx = b.extra || {};
     $("#bh-temp").txt = bx.temp_c != null ? T(`${nf(bx.temp_c, 1)} °C${bx.life_avg_c != null ? ` (moyenne de sa vie : ${nf(bx.life_avg_c, 1)} °C)` : ""}`,
       `${nf(bx.temp_c, 1)} °C${bx.life_avg_c != null ? ` (lifetime average: ${nf(bx.life_avg_c, 1)} °C)` : ""}`) : "—";
-    $("#bh-life").txt = bx.life_max_c != null ? `${nf(bx.life_max_c, 1)} °C / ${nf(bx.life_min_c, 1)} °C` : "—";
+    $("#bh-life").txt = bx.life_max_c != null ? `${nf(bx.life_max_c, 1)} °C` : "—";
     $("#bh-cells").txt = bx.cell_spread_mv != null ? T(`${bx.cell_spread_mv <= 30 ? "bon" : bx.cell_spread_mv <= 80 ? "correct" : "déséquilibré"} (${bx.cells_mv.length} cellules, écart ${bx.cell_spread_mv} mV)`,
       `${bx.cell_spread_mv <= 30 ? "good" : bx.cell_spread_mv <= 80 ? "fair" : "unbalanced"} (${bx.cells_mv.length} cells, ${bx.cell_spread_mv} mV apart)`) : "—";
     $("#bh-cond").txt = cond ? ({ Good: "Normal", Fair: "Correct", Poor: "Faible", "Service Recommended": "Réparation recommandée" }[cond] || cond) : "—";
@@ -1052,6 +1052,8 @@ function render() {
   if (view === "energy") { renderFans(s.fans); renderSmart(sm, s.status.smart); renderSynChip(s); }
   renderPower(s); renderInv(s);
   if (view === "storage") renderSynDisk(s);
+  if (view === "storage") { const pg = s.disk && s.disk.purgeable;
+    $("#disk-purge").txt = pg == null ? "—" : T(`${fmtBytes(pg)} (caches iCloud, instantanés…)`, `${fmtBytes(pg)} (iCloud caches, snapshots…)`); }
   if (view === "energy") renderCores(s);
   if (["power", "storage", "network"].includes(view)) renderPlugged(s); if (view === "memory") { renderVerdict(); renderViz(); }
   // alertes
@@ -1291,7 +1293,7 @@ function renderCats() {
     path: T("non détaillé sans autorisation", "not itemised without permission"), size: rest });
   $("#fmap-panel").hidden = !fm.length;
   const fmax = Math.max(1, ...fm.map(x => x.size));
-  $("#fmap").innerHTML = fm.map(x => `<div class="fmap-row"><span>${esc(x.label)}<small>${esc(x.path)}</small></span>
+  $("#fmap").innerHTML = fm.map(x => `<div class="fmap-row${/^(~\/|\/Applications)/.test(x.path) ? " fm-dir" : ""}" ${/^(~\/|\/Applications)/.test(x.path) ? `data-fpath="${esc(x.path)}"` : ""}><span>${esc(x.label)}<small>${esc(x.path)}</small></span>
     <div class="bar"><i style="width:${100 * x.size / fmax}%"></i></div><b>${fmtBytes(x.size)}</b></div>`).join("");
   $$(".cat-head", box).forEach(h => h.addEventListener("click", () => {
     const c = h.parentElement; c.classList.toggle("open"); h.setAttribute("aria-expanded", c.classList.contains("open")); }));
@@ -1590,7 +1592,7 @@ async function loadSelf() {
 }
 $("#self-refresh").addEventListener("click", loadSelf);
 async function loadDiag() {
-  loadSelf();
+  loadSelf(); loadSleep();
   try { diagData = await getJSON("/api/diag"); } catch (e) { return; }
   const d = diagData;
   const boots = d.boots || [];
@@ -2098,4 +2100,61 @@ async function loadNetApps() {
     } catch (e) { /* le prochain passage réessaie */ }
   }
   naTimer = setTimeout(loadNetApps, 3000);
+}
+
+// ---------------------------------------------------------------- explorer un dossier (comme DaisyDisk)
+var fmStack = [];
+async function openFolder(path, push = true) {
+  const box = $("#fmap-drill");
+  box.hidden = false; $("#fmap").hidden = true;
+  box.innerHTML = `<p class="empty">${T("Mesure du dossier…", "Measuring folder…")}</p>`;
+  let r;
+  try { r = await (await fetch("/api/folder?path=" + encodeURIComponent(path))).json(); } catch (e) { r = { ok: false, msg: T("Lecture impossible.", "Could not read.") }; }
+  if (push) fmStack.push(path);
+  const back = `<button class="ghost small" id="fm-back">${fmStack.length > 1 ? T("← Dossier parent", "← Parent folder") : T("← Tous les dossiers", "← All folders")}</button>`;
+  if (!r.ok) { box.innerHTML = `<div class="fm-bar">${back}</div><p class="empty">${esc(r.msg)}</p>`; }
+  else {
+    const max = Math.max(1, ...r.items.map(i => i.size));
+    box.innerHTML = `<div class="fm-bar">${back}<b>${esc(r.path)}</b></div>`
+      + r.items.map((i, k) => `<div class="fmap-row${i.dir ? " fm-dir" : ""}" ${i.dir ? `data-fm="${k}"` : ""}>
+          <span>${i.dir ? "▸ " : ""}${esc(i.name)}</span><div class="bar"><i style="width:${100 * i.size / max}%"></i></div>
+          <b>${fmtBytes(i.size)} <button class="linkbtn" data-fmr="${k}">${T("Afficher", "Show")}</button></b></div>`).join("")
+      + (r.rest_n ? `<p class="hint">${T(`Et ${r.rest_n} autres éléments : ${fmtBytes(r.rest)}`, `And ${r.rest_n} more items: ${fmtBytes(r.rest)}`)}</p>` : "")
+      + (r.partial ? `<p class="hint">${T("Dossier très gros : mesure arrêtée après 20 s, les tailles sont un minimum.", "Very large folder: measuring stopped after 20 s, sizes are a minimum.")}</p>` : "")
+      + `<p class="hint">${T("Lecture seule. « Afficher » ouvre l'élément dans le Finder : c'est toi qui décides quoi en faire.", "Read only. “Show” opens the item in Finder: you decide what to do with it.")}</p>`;
+    $$("[data-fm]", box).forEach(el => el.addEventListener("click", e => {
+      if (e.target.closest("button")) return;
+      openFolder(r.path + "/" + r.items[+el.dataset.fm].name);
+    }));
+    $$("[data-fmr]", box).forEach(b => b.addEventListener("click", () => post("/api/folder/reveal", { path: r.path + "/" + r.items[+b.dataset.fmr].name })));
+  }
+  $("#fm-back").addEventListener("click", () => {
+    fmStack.pop();
+    if (fmStack.length) openFolder(fmStack[fmStack.length - 1], false);
+    else { box.hidden = true; $("#fmap").hidden = false; }
+  });
+}
+$("#fmap").addEventListener("click", e => {
+  const row = e.target.closest("[data-fpath]");
+  if (row) { fmStack = []; openFolder(row.dataset.fpath); }
+});
+
+// ---------------------------------------------------------------- veille : qui l'empêche, ce que coûtent les nuits
+async function loadSleep() {
+  let r;
+  try { r = await getJSON("/api/sleep"); } catch (e) { $("#sl-nights").innerHTML = `<p class="empty">${T("Journal de veille illisible.", "Sleep log unreadable.")}</p>`; return; }
+  const b = r.blockers || [];
+  $("#sl-block").innerHTML = b.length
+    ? `<h3 class="sub">${T("Empêchent la veille en ce moment", "Preventing sleep right now")}</h3>` + b.map(x => `<div class="ev"><i class="dot warn"></i>
+        <span>${esc(x.proc)}<small>${x.what === "écran" ? T("garde l'écran allumé", "keeps the screen on") : T("empêche le Mac de dormir", "keeps the Mac awake")} · ${esc(x.reason)}</small></span><time>${T("depuis", "for")} ${esc(x.since)}</time></div>`).join("")
+    : `<p class="hint">${T("Aucune appli n'empêche la veille en ce moment.", "No app is preventing sleep right now.")}</p>`;
+  const rep = r.report || {}, ss = rep.sessions || [];
+  const lost = ss.reduce((t, x) => t + x.lost, 0), hrs = ss.reduce((t, x) => t + x.hours, 0);
+  $("#sl-nights").innerHTML = ss.length
+    ? `<div class="kpis3">
+        <div><span>${T("Veilles sur batterie", "Sleeps on battery")}</span><b>${ss.length}</b><small>${T(`${nf(hrs, 0)} h en tout`, `${nf(hrs, 0)} h in total`)}</small></div>
+        <div><span>${T("Batterie perdue en veille", "Battery lost while asleep")}</span><b>${nf(hrs ? lost / hrs : 0, 1)} %/h</b><small>${T(`soit ${nf(8 * (hrs ? lost / hrs : 0), 0)} % pour une nuit de 8 h`, `${nf(8 * (hrs ? lost / hrs : 0), 0)}% for an 8-hour night`)}</small></div>
+        <div><span>${T("Réveils discrets", "Quiet wake-ups")}</span><b>${rep.dark}</b><small>${T(`en ${rep.days} jours`, `in ${rep.days} days`)}</small></div></div>`
+      + ss.slice().reverse().map(x => `<div class="ev"><i class="dot ${x.lost >= 5 ? "warn" : "ok"}"></i><span>${esc(fdt(x.start))}<small>${T(`${nf(x.hours, 1)} h de veille · ${x.dark} réveils discrets`, `${nf(x.hours, 1)} h asleep · ${x.dark} quiet wake-ups`)}</small></span><time>${x.lost > 0 ? "−" : ""}${x.lost} %</time></div>`).join("")
+    : `<p class="empty">${T("Aucune veille d'au moins une heure sur batterie ces 7 derniers jours.", "No sleep of an hour or more on battery in the last 7 days.")}</p>`;
 }

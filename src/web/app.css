@@ -741,3 +741,10 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .na-row b { font-size: 13px; }
 .na-row small { color: var(--ink-3); font-size: 12px; }
 @media (max-width: 700px) { .na-head, .na-row { grid-template-columns: minmax(0, 1fr) 70px 70px; } .na-head span:last-child, .na-row small { display: none; } }
+
+.fm-dir { cursor: pointer; border-radius: 8px; }
+.fm-dir:hover { background: var(--sunk); }
+.fm-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.fm-bar b { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fmap-drill .fmap-row b { white-space: nowrap; }
+#fmap-drill .fmap-row b .linkbtn { margin-left: 8px; font-weight: 400; }

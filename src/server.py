@@ -269,11 +269,30 @@ class DiskReader(threading.Thread):
         }
         self.state.set(smart=smart, smart_status="ok")
 
+    purge_t, purgeable = 0.0, None
+    JXA_IMPORTANT = ('ObjC.import("Foundation"); function run(a) { var r = $.NSURL.fileURLWithPath(a[0])'
+                     '.resourceValuesForKeysError($(["NSURLVolumeAvailableCapacityForImportantUsageKey"]), null);'
+                     ' return r ? String(r.objectForKey("NSURLVolumeAvailableCapacityForImportantUsageKey").js) : ""; }')
+
+    @classmethod
+    def read_purgeable(cls, vol: str, free: int):
+        """Place que macOS peut libérer tout seul (caches iCloud, instantanés…) : ce que le Finder ajoute à l'espace libre."""
+        try:
+            out = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", cls.JXA_IMPORTANT, vol],
+                                 capture_output=True, text=True, timeout=10).stdout.strip()
+            v = int(float(out)) - free
+            return v if v > 0 else 0
+        except Exception:  # noqa: BLE001
+            return None
+
     def refresh(self):
         try:
             vol = self.data_volume()
             u = shutil.disk_usage(vol)
-            self.state.set(disk={"volume": vol, "total": u.total, "used": u.total - u.free, "free": u.free})
+            if time.time() - self.purge_t > 60:
+                self.purge_t, self.purgeable = time.time(), self.read_purgeable(vol, u.free)
+            self.state.set(disk={"volume": vol, "total": u.total, "used": u.total - u.free, "free": u.free,
+                                 "purgeable": self.purgeable})
         except Exception as e:  # noqa: BLE001
             errlog.report("lecture du disque", e)
 
@@ -894,6 +913,11 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json({"day": h.app_mem_top(24) if h else {"samples": 0, "items": []},
                             "week": h.app_mem_top(24 * 7) if h else {"samples": 0, "items": []},
                             "writes": h.writes(30) if h else []})
+            elif path == "/api/folder":
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                self._json(actions.folder_children((q.get("path") or [""])[0]))
+            elif path == "/api/sleep":
+                self._json({"blockers": diag.sleep_blockers(), "report": diag.sleep_report(7)})
             elif path == "/api/netapps":
                 self._json(actions.net_by_app())
             elif path == "/api/login-items":
@@ -1060,6 +1084,8 @@ def make_handler(hub: Hub, ctx: dict):
                 actions.reveal(p)
                 return self._json({"ok": True})
 
+            if path == "/api/folder/reveal":
+                return self._json({"ok": actions.reveal_folder_item(str(body.get("path") or ""))})
             if path == "/api/tabs/close":
                 try:
                     ok, msg = actions.close_tab(str(body.get("browser")), int(body.get("w")), int(body.get("t")), str(body.get("url") or ""))

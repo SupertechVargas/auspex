@@ -338,8 +338,14 @@
     "Le processeur cœur par cœur": "The processor core by core",
     "Ta puce a deux sortes de cœurs : les économes font le travail de fond en consommant peu, les performants se réveillent pour les tâches lourdes. Des cœurs performants tous en haut pendant longtemps, c'est ce qui fait chauffer et vider la batterie.": "Your chip has two kinds of cores: efficiency cores do background work using little power, performance cores wake up for heavy tasks. Performance cores maxed out for a long time is what makes the Mac hot and drains the battery.",
     "Température de la batterie": "Battery temperature",
-    "Plus chaude et plus froide de sa vie": "Hottest and coldest in its life",
+    "Plus chaude de sa vie": "Hottest in its life",
     "Équilibre des cellules": "Cell balance",
+    "Que macOS libère tout seul s'il manque de place": "What macOS frees by itself when space runs low",
+    "d'après la dernière analyse · clique sur un dossier pour l'ouvrir": "from the last scan · click a folder to open it",
+    "Veille et batterie la nuit": "Sleep and battery overnight",
+    "7 derniers jours": "last 7 days",
+    "Pendant la veille, macOS réveille le Mac en douce (« réveils discrets ») pour relever les mails, faire les sauvegardes et les mises à jour. Perdre 1 à 2 % par nuit est normal ; au-delà, une appli ou un réglage empêche le Mac de vraiment dormir.": "While asleep, macOS quietly wakes the Mac (“quiet wake-ups”) to fetch mail, back up and update. Losing 1–2% a night is normal; more means an app or setting keeps the Mac from really sleeping.",
+    "Lecture du journal de veille…": "Reading the sleep log…",
   };
   // Textes avec une valeur variable : [expression, remplacement]
   const PATTERNS = [
