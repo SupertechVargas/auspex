@@ -70,7 +70,7 @@ STARTED = time.time()
 import settings  # noqa: E402
 
 IS_MAC = sys.platform == "darwin"
-VERSION = "4.0"
+VERSION = "5.0"
 
 DEFAULT_CONFIG = {
     "interval_ms": 1000,

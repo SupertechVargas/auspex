@@ -275,6 +275,9 @@ def _sig(path: str) -> dict:
             "team": team.group(1) if team and team.group(1) != "not set" else None}
 
 
+SHARED = os.path.join("/Users", "Shared") + "/"     # dossier commun à tous les comptes : endroit inhabituel pour un programme
+
+
 def _launch_items() -> list[dict]:
     out = []
     for scope, d in (("toi", HOME / "Library/LaunchAgents"), ("tous", Path("/Library/LaunchAgents")),
@@ -289,7 +292,7 @@ def _launch_items() -> list[dict]:
             if not isinstance(prog, str):
                 continue
             s = _sig(prog)
-            odd = any(x in prog.replace(str(HOME) + "/.local/bin/", "/") for x in ("/tmp/", "/private/tmp", "/Users/Shared/", "/.")) or prog.startswith(str(HOME) + "/Library/Application Support/.")
+            odd = any(x in prog.replace(str(HOME) + "/.local/bin/", "/") for x in ("/tmp/", "/private/tmp", SHARED, "/.")) or prog.startswith(str(HOME) + "/Library/Application Support/.")
             # programme absent = reste d'une appli supprimée (à nettoyer, pas dangereux)
             level = "warn" if s["state"] == "missing" else "bad" if s["state"] in ("unsigned", "invalid") or odd \
                 else "warn" if s["state"] == "adhoc" else "ok"
