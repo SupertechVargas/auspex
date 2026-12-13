@@ -665,7 +665,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 // quelqu'un d'autre, est refusée. Clé vide = mises à jour désactivées (version de développement).
 enum Updater {
     static let repo = "SupertechVargas/auspex"
-    static let publicKeyB64 = "U6WPnWk1W89HEnHEaAxmDKTsjU0IQcfts0glmlnjCLI="
+    static let publicKeyB64 = "kysyho7SAQXSHTam4jkAvOLZkWSOm/03nAXUN4wVz8c="
     static let allowedHosts: Set<String> = ["github.com", "api.github.com", "objects.githubusercontent.com",
                                             "release-assets.githubusercontent.com"]
 
