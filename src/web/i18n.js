@@ -7,6 +7,18 @@
 "use strict";
 (() => {
   const EN = {
+    // Auspex 6.0 : affichages, accents, tableaux
+    "Affichage": "Layout", "La façon de ranger les pages. Rien d'autre ne change.": "How pages are arranged. Nothing else changes.",
+    "Verre": "Glass", "Tableau": "Table", "Comme le Mac": "Like the Mac", "Bleu": "Blue", "Rose": "Pink", "Rouge": "Red",
+    "Jaune": "Yellow", "Vert": "Green", "Graphite": "Graphite", "Violet": "Purple", "Orange": "Orange",
+    "Accent : Comme le Mac": "Accent: Like the Mac", "Accent : Bleu": "Accent: Blue", "Accent : Violet": "Accent: Purple", "Accent : Rose": "Accent: Pink",
+    "Accent : Rouge": "Accent: Red", "Accent : Orange": "Accent: Orange", "Accent : Jaune": "Accent: Yellow", "Accent : Vert": "Accent: Green", "Accent : Graphite": "Accent: Graphite",
+    "Appli": "App", "Mémoire": "Memory", "Part de la RAM": "Share of RAM", "Processus": "Processes", "État": "State",
+    "Impact énergétique moyen": "Average energy impact", "Reçu": "Received", "Envoyé": "Sent",
+    "Reçu depuis son lancement": "Received since launch", "Envoyé depuis son lancement": "Sent since launch",
+    "Serveur": "Server", "Ce que c'est": "What it is", "Connexions": "Connections", "Dossier": "Folder", "Emplacement": "Location",
+    "Taille": "Size", "Programme": "Program", "Quand et pour qui": "When and for whom",
+    "Choisis une ligne pour voir ses actions.": "Pick a row to see its actions.", "Ouvrir le dossier": "Open folder",
     // navigation et cadre
     "Sections": "Sections", "Vue d'ensemble": "Overview", "Mémoire et applis": "Memory and apps", "Stockage": "Storage",
     "Réseau": "Network", "Énergie et capteurs": "Energy and sensors", "Alimentation et ports": "Power and ports",

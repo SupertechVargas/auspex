@@ -24,11 +24,11 @@ const IN_APP = !!(window.webkit && window.webkit.messageHandlers && window.webki
 document.documentElement.classList.add(IN_APP ? "in-app" : "in-browser");
 
 // Apparence : gardée dans ce navigateur (ou dans l'app), appliquée avant le premier dessin.
-const LOOK_DEFAULT = { theme: "auto", accent: "system", accentHex: "#007AFF", density: "comfort", zoom: "1", anim: true, contrast: false, layout: "auspex", lang: "auto" };
 // Couleurs d'accent de macOS (clair, sombre). Seule table de couleurs écrite en clair hors tokens.css :
 // les pastilles de Réglages doivent montrer la couleur avant qu'elle soit appliquée.
 const ACCENTS = { bleu: ["#007AFF", "#0A84FF"], violet: ["#AF52DE", "#BF5AF2"], rose: ["#FF2D55", "#FF375F"], rouge: ["#FF3B30", "#FF453A"],
                   orange: ["#FF9500", "#FF9F0A"], jaune: ["#FFCC00", "#FFD60A"], vert: ["#34C759", "#30D158"], graphite: ["#8E8E93", "#98989D"] };
+const LOOK_DEFAULT = { theme: "auto", accent: "system", accentHex: ACCENTS.bleu[0], density: "comfort", zoom: "1", anim: true, contrast: false, layout: "auspex", lang: "auto" };
 const ACCENT_NAMES = { system: "Comme le Mac", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", jaune: "Jaune", vert: "Vert", graphite: "Graphite" };
 // Anciennes couleurs d'Auspex 5 (réglage gardé ou thème importé) : la plus proche dans la liste de macOS.
 const ACCENT_OLD = { cobalt: "bleu", lagon: "vert", cuivre: "orange" };

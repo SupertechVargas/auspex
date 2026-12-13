@@ -341,5 +341,38 @@ class Privacy(unittest.TestCase):
                 self.assertIsNone(m, f"{f.relative_to(ROOT)} : « {m.group(0) if m else ''} »")
 
 
+class Colors(unittest.TestCase):
+    """Auspex 6.0 : les couleurs ne s'écrivent que dans web/tokens.css (couleurs système de macOS, clair et sombre)."""
+
+    # Seules exceptions, justifiées : les pastilles de Réglages doivent montrer chaque accent avant de l'appliquer
+    # (table ACCENTS d'app.js), et le mélange d'une couleur personnalisée avec le blanc ou le noir (mixHex).
+    ALLOWED = {"app.js": re.compile(r'^\s*(const ACCENTS = \{|[a-z]+: \["#[0-9A-F]{6}", "#[0-9A-F]{6}"\]|.*mixHex\()')}
+    COLOR = re.compile(r'#[0-9a-fA-F]{3,8}\b(?![-\w])|\brgba?\(\s*\d|\bhsla?\(\s*\d|\bcolor\(srgb')
+
+    def test_no_hardcoded_colors(self):
+        files = [f for f in sorted(WEB.rglob("*")) if f.suffix in (".css", ".js") and f.name != "tokens.css"]
+        self.assertTrue(any(f.name == "app.css" for f in files))
+        bad = []
+        for f in files:
+            allow = self.ALLOWED.get(f.name)
+            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                code = re.sub(r"/\*.*?\*/|^\s*//.*$", "", line)
+                if self.COLOR.search(code) and not (allow and allow.search(line)):
+                    bad.append(f"{f.relative_to(WEB)}:{n}: {line.strip()[:90]}")
+        self.assertEqual(bad, [], "couleur écrite en dur hors de tokens.css")
+
+    def test_html_has_no_inline_colors(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIsNone(self.COLOR.search(html))
+
+    def test_tokens_cover_both_schemes(self):
+        css = (WEB / "tokens.css").read_text(encoding="utf-8")
+        light = css.split(':root[data-scheme="dark"]')[0]
+        dark = css.split(':root[data-scheme="dark"]')[1].split("}")[0]
+        for name in ("--blue", "--green", "--orange", "--red", "--purple", "--bg", "--panel", "--ink", "--ink-2", "--ink-3", "--line"):
+            self.assertIn(name + ":", light, name)
+            self.assertIn(name + ":", dark, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

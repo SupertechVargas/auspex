@@ -25,11 +25,14 @@
   window.addEventListener("error", onErr); window.addEventListener("unhandledrejection", onErr);
   const SKIP = /quit-auspex|set-save|set-reset|theme-import|theme-export/;     // quitter, redémarrer, fichiers, langue : testés à la main
   const results = [];
-  const pages = [...document.querySelectorAll(".nav[data-view]")].map(a => a.dataset.view);
+  // 6.0 : la barre latérale et la barre d'onglets (Verre, Tableau) portent les mêmes pages : chacune une fois.
+  const pages = [...new Set([...document.querySelectorAll(".nav[data-view]")].map(a => a.dataset.view))];
   for (const v of pages) {
     document.querySelector(`.nav[data-view="${v}"]`).click();
     await wait(2500);
-    const view = document.getElementById(v) || document.querySelector(`[data-page="${v}"]`) || document.body;
+    // Affichage Tableau : on sélectionne la première ligne de chaque tableau, pour tester aussi les boutons du panneau de détails.
+    for (const tr of document.querySelectorAll(`#v-${v} .tbl-host:not([hidden]) tbody tr[data-k]:first-child`)) { tr.click(); await wait(100); }
+    const view = document.body;
     const btns = [...view.querySelectorAll("button")].filter(b => b.offsetParent && !b.disabled && !b.closest('[data-pref="lang"]'));
     for (const b of btns) {
       const id = b.id || b.dataset.open || b.dataset.m || (b.className + ":" + b.textContent.trim().slice(0, 30));
