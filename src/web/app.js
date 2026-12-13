@@ -1050,7 +1050,8 @@ function render() {
   }
   setText("disk_r", fmtRate(d.read_bps)); setText("disk_w", fmtRate(d.write_bps));
   const sm = d.smart;
-  $("#smart-short").txt = sm ? (sm.passed === false ? "Échec SMART" : `Bonne (usure ${nf(sm.wear_pct)} %)`) : "Non mesurée (smartctl absent)";
+  $("#smart-short").txt = sm ? (sm.passed === false ? T("Problème signalé", "Problem reported") : T(`Bonne (usure ${nf(sm.wear_pct)} %)`, `Good (wear ${nf(sm.wear_pct)} %)`)) : T("Pas encore lue", "Not read yet");
+  if (view === "storage") renderSsdHealth(sm, s.status && s.status.smart);
   // réseau
   setK("inet_ms", inet.ms, 0); setK("gw_ms", gw.ms, 1); setK("gw_loss", gw.loss_pct, 0); setK("inet_loss", inet.loss_pct, 0); setK("inet_jit", inet.jitter_ms, 1);
   setText("net_in", fmtRate(n.in_bps)); setText("net_out", fmtRate(n.out_bps));
@@ -1108,9 +1109,40 @@ function renderFans(fans) {
     rot.style.animationDuration = (1.4 - Math.min(1, frac) * 1.2).toFixed(2) + "s";
   });
 }
+// page Stockage : santé du SSD lue directement dans le contrôleur NVMe (SMART)
+let ssdhKey = "";
+function renderSsdHealth(sm, status) {
+  const key = JSON.stringify(sm) + LANG;
+  if (key === ssdhKey) return; ssdhKey = key;
+  if (!sm) { $("#ssdh").htmlIf = `<p class="hint">${esc(status || "")}</p>`; $("#ssdh-head").txt = ""; return; }
+  const life = Math.max(0, 100 - (sm.wear_pct || 0));
+  const ok = sm.passed !== false;
+  $("#ssdh-head").txt = [sm.model, sm.firmware ? T(`micrologiciel ${sm.firmware}`, `firmware ${sm.firmware}`) : null].filter(Boolean).join(" · ");
+  const box = (k, v, sub) => `<div><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  $("#ssdh").htmlIf = `
+    <div class="ssdh-life ${ok ? "" : "bad"}">
+      <div><b>${nf(life)} %</b><span>${T("de durée de vie restante", "of life left")}</span></div>
+      <div class="bar"><i style="width:${life}%"></i></div>
+      <small>${ok ? T(`Verdict du SSD : <b>bon</b>. Usure ${nf(sm.wear_pct)} % : à 100 %, il a atteint l'endurance prévue par le fabricant (il peut continuer, mais c'est le moment de surveiller).`,
+                     `SSD verdict: <b>good</b>. Wear ${nf(sm.wear_pct)} %: at 100 % it has reached the maker's rated endurance (it can keep going, but watch it).`)
+                  : T("Le SSD signale un problème : sauvegarde tes fichiers dès maintenant.", "The SSD reports a problem: back up your files now.")}</small>
+    </div>
+    <div class="kpis3">
+      ${box(T("Écrit depuis sa fabrication", "Written since new"), `${nf(sm.written_tb, 1)} To`, T("c'est ce qui use un SSD", "this is what wears an SSD"))}
+      ${box(T("Lu depuis sa fabrication", "Read since new"), `${nf(sm.read_tb, 1)} To`, T("lire n'use pas", "reading causes no wear"))}
+      ${box(T("Température", "Temperature"), `${nf(sm.temp)} °C`, T("normal sous 70 °C", "normal below 70 °C"))}
+      ${box(T("Heures d'activité", "Active hours"), nf(sm.power_on_hours), T("compte seulement quand le SSD travaille", "counts only while the SSD is working"))}
+      ${sm.power_cycles != null ? box(T("Allumages", "Power cycles"), nf(sm.power_cycles), "") : ""}
+      ${box(T("Arrêts brutaux", "Unsafe shutdowns"), nf(sm.unsafe_shutdowns), T("batterie à plat ou plantage, sans extinction propre", "flat battery or crash, no clean shutdown"))}
+      ${box(T("Réserve de secours", "Spare blocks"), `${nf(sm.spare_pct)} %`, sm.spare_threshold != null ? T(`alerte sous ${sm.spare_threshold} %`, `alert below ${sm.spare_threshold} %`) : "")}
+      ${box(T("Erreurs de données", "Media errors"), nf(sm.media_errors), sm.media_errors ? T("à surveiller", "keep an eye on it") : T("aucune, parfait", "none, perfect"))}
+      ${sm.error_log_entries != null ? box(T("Incidents journalisés", "Logged incidents"), nf(sm.error_log_entries), "") : ""}
+    </div>
+    <p class="hint">${T("Lu toutes les minutes dans le contrôleur du SSD, sans mot de passe.", "Read every minute from the SSD controller, no password needed.")}</p>`;
+}
 function renderSmart(sm, status) {
   const el = $("#smart");
-  if (!sm) { el.htmlIf = `<p class="hint">${esc(status)}.</p><p class="hint">Pour lire la santé du SSD (usure, erreurs, température), place <code>smartctl</code> dans le dossier <code>bin</code> d'Auspex.</p>`; return; }
+  if (!sm) { el.htmlIf = `<p class="hint">${esc(status)}.</p>`; return; }
   const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   el.htmlIf = kv("Modèle", esc(sm.model)) + kv("Verdict SMART", sm.passed ? "OK" : "Échec") + kv("Usure", nf(sm.wear_pct) + " %") +
     kv("Température", nf(sm.temp) + " °C") + kv("Données écrites", nf(sm.written_tb, 1) + " To") + kv("Heures d'allumage", nf(sm.power_on_hours)) +

@@ -759,3 +759,14 @@ details.fold[open] > summary { margin-bottom: 12px; }
 @keyframes portrun { to { stroke-dashoffset: -40; } }
 .port-live small b { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .port.live, .port-live path.run { animation: none; } }
+
+/* --- santé du SSD (page Stockage) --- */
+.ssdh-life { display: grid; gap: 6px; margin: 4px 0 14px; }
+.ssdh-life > div:first-child { display: flex; align-items: baseline; gap: 10px; }
+.ssdh-life > div:first-child b { font: 300 34px var(--font-d); color: var(--teal); }
+.ssdh-life > div:first-child span { color: var(--ink-2); }
+.ssdh-life .bar { height: 10px; }
+.ssdh-life .bar i { display: block; height: 100%; background: var(--teal); border-radius: inherit; }
+.ssdh-life.bad > div:first-child b { color: var(--red, #c0392b); } .ssdh-life.bad .bar i { background: var(--red, #c0392b); }
+.ssdh-life small { color: var(--ink-3); font-size: 12px; } .ssdh-life small b { color: var(--ink); }
+#ssdh .kpis3 { margin-bottom: 8px; }

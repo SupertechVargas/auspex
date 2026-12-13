@@ -238,6 +238,26 @@ class DiskReader(threading.Thread):
         return p if os.path.isdir(p) else "/"
 
     def read_smart(self):
+        # 1) lecteur natif d'Auspex (bin/ssdsmart, interface NVMe SMART d'Apple) : sans droits administrateur
+        nat = find_bin("ssdsmart")
+        if nat:
+            try:
+                j = json.loads(subprocess.run([nat], capture_output=True, text=True, timeout=10).stdout or "{}")
+            except Exception as e:  # noqa: BLE001
+                j = {"error": str(e)}
+            if "error" not in j and j.get("wear_pct") is not None:
+                self.state.set(smart={
+                    "model": j.get("model"), "firmware": j.get("firmware"), "source": "natif",
+                    "passed": j.get("critical_warning") == 0 and (j.get("spare") or 0) >= (j.get("spare_threshold") or 0),
+                    "temp": j.get("temp_c"), "wear_pct": j.get("wear_pct"),
+                    "spare_pct": j.get("spare"), "spare_threshold": j.get("spare_threshold"),
+                    "critical_warning": j.get("critical_warning"), "media_errors": j.get("media_errors"),
+                    "error_log_entries": j.get("error_log_entries"), "unsafe_shutdowns": j.get("unsafe_shutdowns"),
+                    "power_cycles": j.get("power_cycles"), "power_on_hours": j.get("power_on_hours"),
+                    "written_tb": round(j["written_bytes"] / 1e12, 2), "read_tb": round(j["read_bytes"] / 1e12, 2),
+                }, smart_status="ok")
+                return
+        # 2) smartctl s'il est installé
         exe = find_bin("smartctl")
         if not exe:
             self.state.set(smart=None, smart_status="smartctl absent (brew install smartmontools)")
