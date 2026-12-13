@@ -238,7 +238,7 @@ function ring(svg, size, stroke) {
   svg.innerHTML = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--sunk)" stroke-width="${stroke}"/>
     <circle class="rv" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" stroke-linecap="round"
       stroke-dasharray="${c}" stroke-dashoffset="${c}" transform="rotate(-90 ${size / 2} ${size / 2})" style="transition: stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1), stroke .4s"/>
-    <text x="50%" y="48%" text-anchor="middle" style="font: 300 ${size / 5.2}px var(--font-d); fill: var(--ink)" class="rt">—</text>
+    <text x="50%" y="48%" text-anchor="middle" style="font: 600 ${size / 5.2}px var(--font-d); fill: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.02em" class="rt">—</text>
     <text x="50%" y="62%" text-anchor="middle" style="font: 500 12px var(--font); fill: var(--ink-2)" class="rs"></text>`;
   const arc = $(".rv", svg);
   const anim = arc.getAttribute("style");

@@ -23,7 +23,7 @@ h2 { font-size: var(--fs-13); font-weight: 600; }
 .ghost:hover { background: var(--fill-hover); }
 .danger { background: var(--fill); color: var(--red-ink); border: 0; }
 .danger:hover { background: var(--fill-hover); }
-.primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 .5px 1px var(--shade-1); }
+.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 .5px 1px var(--shade-1); }
 .primary:hover { filter: brightness(1.06); }
 .primary:active, .ghost:active, .danger:active { transform: none; filter: brightness(.93); }
 .ghost:disabled, .danger:disabled, .primary:disabled { opacity: .45; cursor: default; }
@@ -159,7 +159,7 @@ h2 { font-size: var(--fs-13); font-weight: 600; }
 .nav[data-view="tools"]    { --ic: var(--gray); }
 .nav[data-view="settings"] { --ic: var(--gray); }
 .nav:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
-.nav.on { background: var(--accent); color: var(--on-accent); }
+.nav.on { background: var(--accent-fill); color: var(--on-accent); }
 .side-foot { gap: 6px; padding: 0 4px; }
 .side-foot .nav { margin: 0 -4px; }
 .side-foot .ghost.small { background: color-mix(in srgb, var(--ink) 6%, transparent); }
@@ -210,7 +210,7 @@ main { padding: 0 28px 80px; }
 .app { border-radius: var(--r-sm); padding: 7px 8px; }
 .app:hover, .fm-dir:hover, .un-app:hover, .sun-li.dir:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .un-app { border-radius: var(--r-sm); }
-.un-app.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.un-app.on { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; }
 .un-app.on small { color: inherit; opacity: .8; }
 .bar, .app .mbar, .item .mbar, .g-bar { background: var(--sunk); }
 .chips span, .pd span, .st-item .tag, .app .tag { font-size: var(--fs-11); }
@@ -296,7 +296,7 @@ main { padding: 0 28px 80px; }
 :root[data-layout="verre"].in-app .tabbar { margin-top: 30px; }
 .tabbar a { padding: 5px 13px; border-radius: 999px; color: var(--ink); text-decoration: none; font-size: var(--fs-12); font-weight: 500; white-space: nowrap; }
 .tabbar a:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
-.tabbar a.on { background: var(--accent); color: var(--on-accent); }
+.tabbar a.on { background: var(--accent-fill); color: var(--on-accent); }
 :root[data-layout="verre"] .top { background: transparent; border-bottom: 0; backdrop-filter: none; -webkit-backdrop-filter: none; position: static; margin: 0 0 12px; padding: 14px 4px 0; }
 :root[data-layout="verre"] .top h1 { font-size: var(--fs-26); }
 :root[data-layout="verre"] #v-overview { background: none; margin: 0; padding: 0; min-height: 0; }
@@ -359,7 +359,7 @@ main { padding: 0 28px 80px; }
 .tbl th[aria-sort="ascending"]::after { border-bottom-color: currentColor; border-top-width: 0; vertical-align: 3px; }
 .tbl td { padding: 3px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 460px; color: var(--ink); }
 .tbl tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--ink) 4%, var(--panel)); }
-.tbl tbody tr.sel td { background: var(--accent); color: var(--on-accent); }
+.tbl tbody tr.sel td { background: var(--accent-fill); color: var(--on-accent); }
 .tbl td small { color: var(--ink-2); margin-left: 6px; }
 .tbl tbody tr.sel td small { color: inherit; }
 .tbl-detail {
@@ -372,3 +372,7 @@ main { padding: 0 28px 80px; }
 :root[data-layout="tableau"] .tbl-src { display: none !important; }
 :root:not([data-layout="tableau"]) .tbl-host { display: none !important; }
 :root[data-layout="tableau"] .na-head { display: none; }
+/* pastilles d'alerte : fond teinté posé sur le fond des groupes (lisible aussi sur le verre) */
+.alert.ok { background: color-mix(in srgb, var(--green) 14%, var(--panel)); color: var(--teal-ink); }
+.alert.warn { background: color-mix(in srgb, var(--orange) 14%, var(--panel)); color: var(--amber-ink); }
+.alert.crit { background: color-mix(in srgb, var(--red) 14%, var(--panel)); color: var(--red-ink); }

@@ -14,7 +14,7 @@ Auspex.widget({
       update(s) {
         const p = s.mem.pressure_pct;
         const [w, c] = p == null ? ["—", "ink-3"] : p < 50 ? [api.t({ fr: "Fluide", en: "Smooth" }), "teal"] : p < 75 ? [api.t({ fr: "Chargée", en: "Busy" }), "amber"] : [api.t({ fr: "Saturée", en: "Saturated" }), "red"];
-        r("word").textContent = w; r("word").style.color = `var(--${c})`;
+        r("word").textContent = w; r("word").style.color = c === "ink-3" ? "var(--ink-3)" : `var(--${c}-ink)`;
         r("mark").style.left = (p ?? 0) + "%";
         r("sub").textContent = p == null ? "" : `${api.t({ fr: "pression", en: "pressure" })} ${api.fmt.nf(p)} % · swap ${api.fmt.nf((s.mem.swap_used || 0) / 1024 ** 3, 1)} ${api.fmt.GB}`;
       },
