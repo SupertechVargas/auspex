@@ -1,5 +1,22 @@
 # Journal des versions
 
+## 5.1 (13 décembre 2026)
+Entretien de fond, et Auspex qui se fait oublier.
+
+**Disque**
+- Dossiers qui grossissent : une mesure par jour des dossiers qui comptent, alerte si l'un prend plus de 1 Go en une semaine.
+- Nettoyage sans risque en un clic : caches d'applis fermées, journaux, caches de téléchargement des outils, installateurs déjà utilisés. Tout part à la Corbeille, avec Touch ID.
+- Nettoyage automatique (désactivé par défaut) tous les 7, 14 ou 30 jours, avec un compte rendu.
+- « Ce que macOS occupe lui-même » : chaque volume du système expliqué, et l'alerte quand le dossier de démarrage garde d'anciennes mises à jour.
+
+**Mémoire**
+- « Ce qui prend de la mémoire pour rien » : applis qui grossissent sans redescendre, programmes de fond avec leur poids et un bouton « Ne plus lancer » (réversible), conseil de redémarrage quand le Mac tourne depuis longtemps avec du swap.
+
+**Auspex plus léger**
+- Fenêtre fermée, le moteur ralentit tout seul (capteurs toutes les 5 s, réseau 10 s, ports 15 s, disque 30 s, icône 10 s) et repart dès que tu ouvres la fenêtre. Mesuré : 0,5 % d'un cœur au lieu de 1,95 %.
+- Le journal CSV est écrit une fois par minute au lieu d'une fois par seconde, pour ménager le SSD.
+- Panneau « Ce que coûte Auspex » dans les Réglages, et test de budget (`tests/budget.py`).
+
 ## 5.0 (13 décembre 2026)
 Grande mise à jour d'entretien.
 

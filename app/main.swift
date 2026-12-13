@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var quitting = false
     var restarts: [Date] = []
     var statusItem: NSStatusItem!
+    var lastStatus = Date.distantPast
     var timer: Timer?
     var infoItems: [NSMenuItem] = []
     var loginItem: NSMenuItem!
@@ -162,7 +163,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         ensureServer { ok in
             if ok { self.showWindow() } else { self.fail("Le serveur Auspex n'a pas démarré. Détails dans \(logsDir.path)/server.log") }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in self.refreshStatus() }
+        // Icône : toutes les 2 s fenêtre ouverte, toutes les 10 s sinon (Auspex se fait oublier quand on ne le regarde pas).
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+            if self.window == nil && Date().timeIntervalSince(self.lastStatus) < 9.5 { return }
+            self.lastStatus = Date()
+            self.refreshStatus()
+        }
+        timer?.tolerance = 1
         if CommandLine.arguments.contains("--enable-login") { setLogin(true) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.writeDiagnostics() }
         scheduleUpdateCheck()

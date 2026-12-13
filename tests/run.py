@@ -295,13 +295,20 @@ class Web(unittest.TestCase):
             ids += re.findall(r'\["([a-z][a-z0-9-]+)", (?:"|\{)', src)
         self.assertEqual(len(ids), len(set(ids)), "identifiants de widgets en double")
 
+    def test_no_duplicate_names(self):
+        """Deux fonctions du même nom dans app.js : la seconde écrase la première sans aucune erreur."""
+        js = (WEB / "app.js").read_text(encoding="utf-8")
+        names = re.findall(r"^(?:async )?function ([A-Za-z0-9_]+)|^(?:var|let|const) ([A-Za-z0-9_]+)", js, re.M)
+        flat = [a or b for a, b in names]
+        self.assertEqual(sorted({n for n in flat if flat.count(n) > 1}), [], "nom défini deux fois")
+
     def test_touch_id_covers_every_change(self):
         """Chaque route POST qui modifie le Mac demande Touch ID dans l'app (liste SENSITIVE)."""
         srv = (SRC / "server.py").read_text(encoding="utf-8")
         post = set(re.findall(r'path == "(/api/[a-z0-9/_-]+)"', srv.split("def do_POST", 1)[1]))
         sens = set(re.findall(r'"(/api/[a-z0-9/_-]+)":', (WEB / "app.js").read_text(encoding="utf-8").split("SENSITIVE", 1)[1].split("};", 1)[0]))
         harmless = {"/api/checkup/start", "/api/diag/reveal", "/api/dupes/scan", "/api/folder/reveal", "/api/open-settings",
-                    "/api/reveal", "/api/scan", "/api/speedtest", "/api/updates/open"}   # lire, montrer ou ouvrir : rien ne change
+                    "/api/reveal", "/api/scan", "/api/speedtest", "/api/updates/open", "/api/growth/measure"}   # lire, montrer ou ouvrir : rien ne change
         self.assertTrue(post, "routes POST introuvables")
         self.assertEqual(post - sens - harmless, set(), "route qui modifie le Mac sans Touch ID")
 

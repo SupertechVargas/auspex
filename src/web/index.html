@@ -67,6 +67,12 @@
         <div id="mv-todo"><p class="empty">—</p></div>
       </div>
 
+      <div class="panel" id="waste-panel">
+        <div class="panel-head"><h2>Ce qui prend de la mémoire pour rien</h2><span class="hint" id="waste-head" style="margin:0"></span></div>
+        <p class="hint">Vider la mémoire ne sert à rien sur un Mac : macOS la gère très bien. Ce qui compte, c'est de repérer ce qui la garde sans te servir.</p>
+        <div id="waste"><p class="empty">Lecture…</p></div>
+      </div>
+
       <div class="panel" id="mem-viz">
         <div class="panel-head"><h2>Ta mémoire en image</h2>
           <div class="seg" id="viz-seg" role="tablist" aria-label="Style d'affichage">
@@ -198,6 +204,25 @@
           </div>
           <div class="scan-prog" id="scan-prog" hidden><div class="bar"><i id="scan-bar"></i></div><span id="scan-step"></span></div>
         </div>
+      </div>
+
+      <div class="panel" id="care-panel">
+        <div class="panel-head"><h2>Entretien du disque</h2><span class="hint" id="care-head" style="margin:0"></span></div>
+        <div class="care-grid">
+          <div class="care-box">
+            <h3>Nettoyage sans risque</h3>
+            <p class="hint">Caches d'applis fermées, journaux, caches de téléchargement, installateurs déjà utilisés. Tout part à la Corbeille et se recrée au besoin.</p>
+            <b class="care-big" id="clean-total">—</b>
+            <div class="row-btns"><button class="primary" id="clean-btn" disabled>Voir et nettoyer</button></div>
+          </div>
+          <div class="care-box">
+            <h3>Dossiers qui grossissent</h3>
+            <div id="growth"><p class="empty">Lecture…</p></div>
+            <div class="row-btns"><button class="ghost small" id="growth-measure">Mesurer maintenant</button></div>
+          </div>
+        </div>
+        <h3 class="sub">Ce que macOS occupe lui-même</h3>
+        <div id="sysspace"><p class="empty">Lecture…</p></div>
       </div>
 
       <div class="panel">
@@ -516,6 +541,13 @@
           <div class="set-row"><span>Garder l'historique<small>Environ 0,5 Mo par jour.</small></span><div class="seg" data-srv="history_days"><button data-v="7">7 j</button><button data-v="30">30 j</button><button data-v="90">90 j</button></div></div>
           <div class="set-row"><span>Journal CSV seconde par seconde<small>Environ 13 Mo par jour. Utile pour un tableur, inutile sinon.</small></span><div class="seg" data-srv="log_days"><button data-v="0">Aucun</button><button data-v="7">7 j</button><button data-v="14">14 j</button><button data-v="30">30 j</button></div></div>
           <div class="set-row"><span>Bilan et rappel d'entretien<small>Lance le bilan tout seul et t'envoie une notification avec la note et le geste le plus utile. Prévient aussi si la note baisse de 10 points.</small></span><div class="seg" data-srv="auto_checkup_days"><button data-v="0">Jamais</button><button data-v="7">7 j</button><button data-v="14">14 j</button><button data-v="30">30 j</button></div></div>
+          <div class="set-row"><span>Nettoyage sans risque automatique<small>Met à la Corbeille les caches d'applis fermées, les journaux et les installateurs déjà utilisés, puis te prévient. Rien de personnel n'est touché.</small></span><div class="seg" data-srv="auto_clean_days"><button data-v="0">Jamais</button><button data-v="7">7 j</button><button data-v="14">14 j</button><button data-v="30">30 j</button></div></div>
+        </div>
+
+        <div class="panel set" id="self-panel">
+          <div class="panel-head"><h2>Ce que coûte Auspex</h2><span class="hint" id="self-head" style="margin:0"></span></div>
+          <div id="self"><p class="empty">Mesure…</p></div>
+          <p class="hint">Fenêtre fermée, Auspex ralentit tout seul : capteurs toutes les 5 s au lieu de 1 s, réseau toutes les 10 s, icône toutes les 10 s. Le journal est écrit une fois par minute pour ménager le SSD.</p>
         </div>
 
         <div class="panel set">

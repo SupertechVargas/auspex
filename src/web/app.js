@@ -111,7 +111,8 @@ const SENSITIVE = {
   "/api/settings": "modifier les réglages d'Auspex",
   "/api/startup/toggle": "changer ce qui démarre tout seul", "/api/tabs/close": "fermer un onglet",
   "/api/history/export": "exporter ton historique", "/api/shutdown": "arrêter Auspex",
-  "/api/leftovers/trash": "mettre des restes d'applis à la Corbeille", "/api/icloud/evict": "libérer de la place iCloud sur le Mac",
+  "/api/leftovers/trash": "mettre des restes d'applis à la Corbeille", "/api/clean/run": "nettoyer le disque",
+  "/api/restart": "redémarrer le Mac", "/api/icloud/evict": "libérer de la place iCloud sur le Mac",
 };
 async function post(path, body = {}) {
   const auth = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.auspexAuth;
@@ -1006,14 +1007,14 @@ function show(v) {
   $("#view-title").txt = TITLES[v];
   $("#selbar").hidden = !(v === "storage" && sel.size);
   if (typeof kick === "function") kick();
-  if (v === "memory") { loadApps(); loadVm(); loadAppMem(); }
+  if (v === "memory") { loadApps(); loadVm(); loadAppMem(); loadWaste(); }
   if (v === "network") { loadNetApps(); loadConn(); }
   if (v === "tools") { loadStartup(); loadUnApps(); loadUpdates(); loadLeftovers(); }
   if (v === "history") loadHistory();
   if (v === "diag") loadDiag();
   if (v === "checkup") { loadCheckup(); loadProtection(); }
-  if (v === "storage") { loadDupes(); loadICloud(); }
-  if (v === "settings") loadSettings();
+  if (v === "storage") { loadDupes(); loadICloud(); loadCare(); }
+  if (v === "settings") { loadSettings(); loadCost(); }
   if (v === "overview" && last) Auspex.update(last);
 }
 addEventListener("hashchange", () => show(location.hash.slice(1)));
@@ -2450,4 +2451,109 @@ function sunDraw(title, items) {
   $("#sun-legend").innerHTML = big.map(it => `<div class="sun-li${it.path ? " dir" : ""}" ${it.path ? `data-sp="${esc(it.path)}"` : ""}>
       <i style="background:${SUN_COLORS[it.k % SUN_COLORS.length]};opacity:${it.path ? 0.9 : 0.45}"></i><span>${it.path ? "▸ " : ""}${esc(it.name)}</span><b>${fmtBytes(it.size)}</b></div>`).join("");
   $$("[data-sp]", $("#sun-legend")).forEach(el => el.addEventListener("click", () => { sunStack.push(el.dataset.sp); sunOpen(el.dataset.sp); }));
+}
+
+
+// ================================================================ entretien de fond (disque, mémoire, coût d'Auspex)
+var cleanData = null;
+async function loadCare() {
+  try { cleanData = await getJSON("/api/clean/preview"); } catch (e) { cleanData = null; }
+  $("#clean-total").txt = cleanData ? fmtBytes(cleanData.total) : "—";
+  $("#clean-btn").disabled = !(cleanData && cleanData.count);
+  $("#clean-btn").txt = cleanData && cleanData.count ? T("Voir et nettoyer", "Review and clean") : T("Rien à nettoyer", "Nothing to clean");
+  loadGrowth(); loadSysSpace();
+}
+async function loadGrowth() {
+  let r; try { r = await getJSON("/api/growth"); } catch (e) { return; }
+  const box = $("#growth");
+  if (r.running) { box.innerHTML = `<p class="empty">${T("Mesure en cours (moins d'une minute)…", "Measuring (under a minute)…")}</p>`; setTimeout(loadGrowth, 5000); return; }
+  if (!r.days) { box.innerHTML = `<p class="hint">${T("Pas encore mesuré. La première mesure se fait 15 min après le lancement d'Auspex, puis une fois par jour.", "Not measured yet. First measure 15 min after launch, then daily.")}</p>`; return; }
+  const top = r.items.filter(i => i.sub || !r.items.some(j => j.sub && j.path.startsWith(i.path + "/"))).slice(0, 6);
+  const grow = r.items.filter(i => (i.per_week || 0) > 100 * 1024 ** 2).slice(0, 6);
+  $("#care-head").txt = r.span_days ? T(`comparé à il y a ${r.span_days} j`, `vs ${r.span_days} d ago`) : T("première mesure aujourd'hui", "first measure today");
+  box.innerHTML = r.span_days
+    ? (grow.length ? grow.map(i => `<div class="grow-row ${i.per_week >= 1024 ** 3 ? "bad" : ""}"><span>${esc(i.label)}<small>${esc(i.path)}</small></span>
+        <b>+${fmtBytes(i.per_week)}</b><small>${T("par semaine", "per week")} · ${fmtBytes(i.size)}</small></div>`).join("")
+       : `<p class="ok-line">${T("Aucun dossier ne grossit anormalement.", "No folder is growing abnormally.")}</p>`)
+    : `<p class="hint">${T("L'évolution s'affichera dès demain. Les plus gros aujourd'hui :", "Growth shows from tomorrow. Biggest today:")}</p>`
+      + top.map(i => `<div class="grow-row"><span>${esc(i.label)}</span><b>${fmtBytes(i.size)}</b><small></small></div>`).join("");
+}
+async function loadSysSpace() {
+  let r; try { r = await getJSON("/api/system-space"); } catch (e) { return; }
+  const total = r.total || r.volumes.reduce((t, v) => t + v.size, 0);
+  const COL = { Data: "var(--cobalt)", Preboot: "var(--amber)", System: "var(--ink-3)", VM: "var(--teal)", Recovery: "var(--gpu)", Update: "var(--line)" };
+  const vols = r.volumes.filter(v => v.size > 50 * 1024 ** 2).sort((a, b) => b.size - a.size);
+  $("#sysspace").innerHTML = `<div class="sys-bar">${vols.map(v => `<i style="width:${100 * v.size / total}%;background:${COL[v.role] || "var(--ink-3)"}" title="${esc(v.title)} · ${fmtBytes(v.size)}"></i>`).join("")}
+      <i class="free" style="width:${100 * (r.free || 0) / total}%"></i></div>`
+    + vols.map(v => `<div class="sys-row ${v.abnormal ? "bad" : ""}"><i style="background:${COL[v.role] || "var(--ink-3)"}"></i>
+        <span><b>${esc(v.title)}</b><small>${esc(v.note || "")}</small></span><b>${fmtBytes(v.size)}</b></div>`).join("")
+    + `<div class="sys-row"><i class="free"></i><span><b>${T("Libre", "Free")}</b></span><b>${fmtBytes(r.free || 0)}</b></div>`
+    + (r.inside_data.length ? `<p class="hint">${T("Dans tes données, gérés par macOS : ", "Inside your data, managed by macOS: ")}${r.inside_data.map(x => `${esc(x.label)} ${fmtBytes(x.size)}`).join(" · ")}.</p>` : "");
+}
+$("#growth-measure").addEventListener("click", async () => {
+  await post("/api/growth/measure").catch(() => {});
+  setTimeout(loadGrowth, 800);
+});
+$("#clean-btn").addEventListener("click", async () => {
+  if (!cleanData || !cleanData.count) return;
+  const G = { caches: T("Caches d'applis fermées", "Caches of closed apps"), logs: T("Journaux", "Logs"),
+              dev: T("Caches de téléchargement (outils)", "Tool download caches"), installers: T("Installateurs déjà utilisés", "Used installers") };
+  const html = Object.entries(cleanData.groups).filter(([, l]) => l.length).map(([k, l]) =>
+    `<h4 class="cl-h">${G[k]} · ${fmtBytes(l.reduce((t, i) => t + i.size, 0))}</h4>` +
+    l.map(i => `<label class="cl-row"><input type="checkbox" data-cl="${esc(i.id)}" checked><span>${esc(i.name)}${i.note ? ` <small>${esc(i.note)}</small>` : ""}</span><b>${fmtBytes(i.size)}</b></label>`).join("")).join("")
+    + `<p class="hint">${T("Tout part à la Corbeille. Les applis recréent leurs caches au besoin.", "Everything goes to the Trash. Apps rebuild their caches as needed.")}</p>`;
+  const ok = await modal(T(`Nettoyer ${fmtBytes(cleanData.total)} sans risque ?`, `Clean ${fmtBytes(cleanData.total)} safely?`), html,
+    [{ label: T("Annuler", "Cancel"), value: false }, { label: T("Mettre à la Corbeille", "Move to Trash"), value: true, cls: "primary" }]);
+  if (!ok) return;
+  const ids = $$("[data-cl]").filter(c => c.checked).map(c => c.dataset.cl);
+  let r; try { r = await post("/api/clean/run", { ids }); } catch (e) { return; }
+  toast(r.ok ? T(`${fmtBytes(r.freed)} mis à la Corbeille. Vide-la quand tu veux pour récupérer la place.`, `${fmtBytes(r.freed)} moved to the Trash. Empty it to get the space back.`)
+             : T("Rien n'a pu être nettoyé.", "Nothing could be cleaned."), r.ok ? "ok" : "err", 8000);
+  loadCare();
+});
+
+// ---- mémoire gaspillée
+async function loadWaste() {
+  let r; try { r = await getJSON("/api/ram-waste"); } catch (e) { $("#waste").innerHTML = `<p class="empty">${T("Lecture impossible.", "Could not read.")}</p>`; return; }
+  const parts = [];
+  if (r.restart) parts.push(`<div class="waste-row warn"><span><b>${T("Redémarrer le Mac", "Restart the Mac")}</b><small>${esc(r.restart.why)}</small></span>
+      <button class="ghost small" id="restart-btn">${T("Redémarrer…", "Restart…")}</button></div>`);
+  for (const g of r.growing) parts.push(`<div class="waste-row warn"><span><b>${esc(g.name)}</b><small>${T(`a pris ${fmtBytes(g.grow)} en ${g.minutes} min sans redescendre : probablement une fuite. La relancer rend cette mémoire.`, `grew ${fmtBytes(g.grow)} in ${g.minutes} min without going down: probably a leak. Relaunching it frees that memory.`)}</small></span>
+      <b>${fmtBytes(g.rss)}</b><button class="ghost small" data-wquit="${g.pid}">${T("Quitter", "Quit")}</button></div>`);
+  for (const b of r.background) parts.push(`<div class="waste-row"><span><b>${esc(b.name)}</b><small>${b.label ? T(`lancé tout seul (${esc(b.label)})`, `launched automatically (${esc(b.label)})`) : T("programme en arrière-plan", "background program")} · ${esc(b.path)}</small></span>
+      <b>${fmtBytes(b.rss)}</b>${b.can_disable ? `<button class="ghost small" data-wstop="${esc(b.label)}">${T("Ne plus lancer", "Stop launching")}</button>` : "<span></span>"}</div>`);
+  $("#waste-head").txt = r.up_days != null ? T(`Mac allumé depuis ${nf(r.up_days, 1)} j`, `Mac up for ${nf(r.up_days, 1)} d`) : "";
+  $("#waste").innerHTML = parts.length ? parts.join("") : `<p class="ok-line">${T("Rien ne garde de mémoire pour rien en ce moment.", "Nothing is holding memory for nothing right now.")}</p>`;
+  const rb = $("#restart-btn");
+  if (rb) rb.addEventListener("click", async () => {
+    const ok = await modal(T("Redémarrer le Mac ?", "Restart the Mac?"), `<p>${T("macOS demande à chaque appli d'enregistrer avant de redémarrer, comme le menu Pomme.", "macOS asks each app to save first, like the Apple menu.")}</p>`,
+      [{ label: T("Annuler", "Cancel"), value: false }, { label: T("Redémarrer", "Restart"), value: true, cls: "primary" }]);
+    if (ok) { const x = await post("/api/restart", { confirm: "REDEMARRER" }).catch(() => null); if (x && !x.ok) toast(esc(x.msg), "err"); }
+  });
+  $$("[data-wquit]", $("#waste")).forEach(b => b.addEventListener("click", async () => {
+    const x = await post("/api/quit-app", { pid: +b.dataset.wquit, force: false }).catch(() => null);
+    toast(x && x.ok ? T("Demande de fermeture envoyée.", "Quit request sent.") : esc((x && x.msg) || T("Impossible.", "Failed.")), x && x.ok ? "ok" : "err");
+    setTimeout(loadWaste, 3000);
+  }));
+  $$("[data-wstop]", $("#waste")).forEach(b => b.addEventListener("click", async () => {
+    const ok = await modal(T("Ne plus lancer ce programme tout seul ?", "Stop launching this program automatically?"),
+      `<p>${T(`« ${esc(b.dataset.wstop)} » ne démarrera plus à l'ouverture de session. Rien n'est supprimé : tu peux le réactiver dans Outils, Programmes lancés au démarrage.`, `“${esc(b.dataset.wstop)}” will no longer start at login. Nothing is deleted: re-enable it in Tools.`)}</p>`,
+      [{ label: T("Annuler", "Cancel"), value: false }, { label: T("Ne plus lancer", "Stop launching"), value: true, cls: "primary" }]);
+    if (!ok) return;
+    const x = await post("/api/startup/toggle", { label: b.dataset.wstop, enable: false }).catch(() => null);
+    toast(esc((x && x.msg) || T("Impossible.", "Failed.")), x && x.ok ? "ok" : "err", 7000);
+    loadWaste();
+  }));
+}
+
+// ---- ce que coûte Auspex
+async function loadCost() {
+  let r; try { r = await getJSON("/api/self"); } catch (e) { return; }
+  if (r.parts.some(p => p.cpu_pct == null)) { setTimeout(loadCost, 3000); }
+  const mb = v => nf(v / 1024 ** 2, 0) + " Mo";
+  $("#self-head").txt = T(`budget du moteur : ${r.budget.rss_mb} Mo`, `engine budget: ${r.budget.rss_mb} MB`);
+  $("#self").innerHTML = `<div class="kpis3">` + r.parts.map(p => `<div><span>${esc(p.name)}</span><b>${mb(p.rss)}</b>
+      <small>${p.cpu_pct == null ? T("processeur : mesure…", "CPU: measuring…") : T(`${nf(p.cpu_pct, 1)} % d'un cœur`, `${nf(p.cpu_pct, 1)} % of one core`)}</small></div>`).join("")
+    + `</div><p class="${r.within ? "ok-line" : "hint"}">${r.within ? T(`Dans le budget : ${mb(r.rss_total)} en tout, sur 8 Go.`, `Within budget: ${mb(r.rss_total)} in all, of 8 GB.`)
+        : T(`Au-dessus du budget (${mb(r.engine_rss)}).`, `Over budget (${mb(r.engine_rss)}).`)} ${T(`Historique et journaux : ${fmtBytes(r.logs_size)} sur le SSD.`, `History and logs: ${fmtBytes(r.logs_size)} on disk.`)}</p>`;
 }

@@ -61,6 +61,8 @@ import uninstall  # noqa: E402
 import checkup  # noqa: E402
 import diag  # noqa: E402
 import extras  # noqa: E402
+import pace  # noqa: E402
+import care  # noqa: E402
 import hmac  # noqa: E402
 import dupes  # noqa: E402
 import history  # noqa: E402
@@ -70,7 +72,7 @@ STARTED = time.time()
 import settings  # noqa: E402
 
 IS_MAC = sys.platform == "darwin"
-VERSION = "5.0"
+VERSION = "5.1"
 
 DEFAULT_CONFIG = {
     "interval_ms": 1000,
@@ -187,7 +189,8 @@ class MacmonReader(threading.Thread):
                                if local.exists() else "macmon introuvable (dossier bin/ ou brew install macmon)")
                 time.sleep(10)
                 continue
-            cmd = [exe, "pipe", "-i", str(self.interval_ms), "--soc-info"]
+            want = self.interval_ms if not pace.idle() else max(self.interval_ms, 5000)
+            cmd = [exe, "pipe", "-i", str(want), "--soc-info"]
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                         text=True, bufsize=1)
@@ -196,12 +199,15 @@ class MacmonReader(threading.Thread):
                 self.state.set(macmon_ts=started)
 
                 # Chien de garde : si macmon se fige (vivant mais muet 20 s), on le relance.
-                def watchdog(pr=proc, t0=started):
+                def watchdog(pr=proc, t0=started, iv=want):
                     while pr.poll() is None:
-                        time.sleep(5)
+                        time.sleep(2)
+                        if pr.poll() is None and (max(self.interval_ms, 5000) if pace.idle() else self.interval_ms) != iv:
+                            pr.terminate()      # on change de rythme : relance avec le bon intervalle
+                            return
                         with self.state.lock:
                             ts = self.state.macmon_ts or t0
-                        if pr.poll() is None and time.time() - ts > 20:
+                        if pr.poll() is None and time.time() - ts > max(20, 4 * iv / 1000):
                             self.state.set(macmon_status="macmon figé : relance")
                             pr.kill()
                             return
@@ -216,9 +222,11 @@ class MacmonReader(threading.Thread):
                     except json.JSONDecodeError:
                         pass
                 code = proc.wait()
-                self.state.set(macmon_status=f"macmon arrêté (code {code}) : relance automatique")
                 if proc in CHILDREN:
                     CHILDREN.remove(proc)
+                if code in (-15, 143):          # arrêté par nous pour changer de rythme : relance immédiate
+                    continue
+                self.state.set(macmon_status=f"macmon arrêté (code {code}) : relance automatique")
                 if time.time() - started > 60:
                     backoff = 2   # il a bien tourné : relance rapide
             except Exception as e:  # noqa: BLE001
@@ -325,7 +333,7 @@ class DiskReader(threading.Thread):
             if time.time() - last_smart > 60:
                 self.read_smart()
                 last_smart = time.time()
-            self.wake.wait(5)
+            self.wake.wait(pace.every(5, 30))
             self.wake.clear()
 
 
@@ -394,7 +402,7 @@ class NetReader(threading.Thread):
             self.state.set(net={"gateway": self.gateway, "iface": self.iface,
                                 "gw": self.stats(self.gw_hist), "inet": self.stats(self.inet_hist),
                                 "inet_target": f"{self.host}:{self.port}"})
-            time.sleep(2)
+            pace.sleep(2, 10)
 
 
 class DemoReader(threading.Thread):
@@ -552,6 +560,9 @@ def build_snapshot(st: State, cfg: dict) -> dict:
         alerts.append({"key": "batt_cond", "level": "warn", "msg": f"Batterie : macOS indique « {cond} »"})
     if status["macmon"] not in ("ok", "démo"):
         alerts.append({"key": "macmon", "level": "warn", "msg": f"Capteurs : {status['macmon']}"})
+    for g in cfg.get("_growth") or []:
+        alerts.append({"key": "growth:" + g["path"][-60:], "level": "warn", "view": "storage",
+                       "msg": f"{g['label']} a pris {g['per_week'] / 1024**3:.1f} Go en une semaine"})
     n = cfg.get("_notice")
     if n and time.time() < n["until"]:
         alerts.append({k: n[k] for k in ("key", "level", "msg", "view") if k in n})
@@ -582,12 +593,14 @@ class Hub:
         q: queue.Queue = queue.Queue(maxsize=50)
         with self.lock:
             self.clients.append(q)
+        pace.viewer_in()
         return q
 
     def unsubscribe(self, q):
         with self.lock:
             if q in self.clients:
                 self.clients.remove(q)
+                pace.viewer_out()
 
 
 CSV_COLS = ["horodatage", "temp_cpu", "temp_gpu", "temp_ssd", "cpu_pct", "gpu_pct", "gpu_mem_go",
@@ -627,9 +640,31 @@ def prune_logs(log_dir: Path, days: int):
             pass
 
 
+CSV_BUF: list = []
+LOG_DIR: list = [None]
+
+
+def flush_csv(log_dir: Path | None):
+    """Écrit d'un coup les lignes en attente (une écriture par minute au lieu d'une par seconde : moins d'usure du SSD)."""
+    if not log_dir or not CSV_BUF:
+        return
+    rows, CSV_BUF[:] = list(CSV_BUF), []
+    by_day: dict[str, list] = {}
+    for day, row in rows:
+        by_day.setdefault(day, []).append(row)
+    for day, rs in by_day.items():
+        f = log_dir / f"auspex_{day}.csv"
+        new = not f.exists()
+        with f.open("a", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, delimiter=";")
+            if new:
+                w.writerow(CSV_COLS)
+            w.writerows(rs)
+
+
 def aggregator(st: State, hub: Hub, cfg: dict, log_dir: Path | None, hist=None):
     dt = cfg["interval_ms"] / 1000
-    last_prune = 0.0
+    last_prune, last_flush = 0.0, time.time()
     while True:
         if log_dir and time.time() - last_prune > 3600:
             prune_logs(log_dir, max(1, int(cfg.get("log_days", 14))))
@@ -640,17 +675,14 @@ def aggregator(st: State, hub: Hub, cfg: dict, log_dir: Path | None, hist=None):
             if hist:
                 hist.feed(snap)
             if log_dir and cfg.get("log_days", 14) > 0:
-                f = log_dir / f"auspex_{datetime.now():%Y-%m-%d}.csv"
-                new = not f.exists()
-                with f.open("a", newline="", encoding="utf-8") as fh:
-                    w = csv.writer(fh, delimiter=";")
-                    if new:
-                        w.writerow(CSV_COLS)
-                    w.writerow(csv_row(snap))
+                CSV_BUF.append((f"{datetime.now():%Y-%m-%d}", csv_row(snap)))
+                if time.time() - last_flush >= 60:
+                    flush_csv(log_dir)
+                    last_flush = time.time()
         except Exception as e:  # noqa: BLE001
             print(f"[agrégation] {e}", file=sys.stderr)
             errlog.report("agrégation des mesures", e)
-        time.sleep(dt)
+        pace.sleep(dt, max(dt, 5))
 
 
 # --------------------------------------------------------------------------
@@ -716,6 +748,43 @@ def register_widgets(web: Path) -> bytes:
         for name in files[kind]:
             STATIC["/widgets/" + name] = mime
     return json.dumps(files).encode()
+
+
+def care_measure(ctx: dict):
+    """Mesure des dossiers, puis alertes « dossier qui grossit » (gardées jusqu'à la mesure suivante)."""
+    w = ctx["folders"]
+    w.measure()
+    ctx["cfg"]["_growth"] = w.report().get("alerts") or []
+
+
+def care_loop(ctx: dict):
+    """Une mesure des dossiers par jour, et le nettoyage sans risque automatique si tu l'as activé."""
+    time.sleep(900)            # jamais pendant le démarrage du Mac
+    last_clean_file = (ctx["log_dir"] or HERE / "logs") / "last-clean.txt"
+    while True:
+        try:
+            if ctx["folders"].due():
+                care_measure(ctx)
+            every = ctx["cfg"].get("auto_clean_days", 0)
+            if every:
+                try:
+                    last = float(last_clean_file.read_text())
+                except (OSError, ValueError):
+                    last = 0.0
+                if time.time() - last > every * 86400:
+                    prev = care.safe_clean_preview()
+                    r = care.safe_clean_run(None) if prev["count"] else {"ok": True, "freed": 0, "msg": "rien à enlever"}
+                    last_clean_file.write_text(str(time.time()))
+                    if ctx.get("history"):
+                        ctx["history"].log_action("Nettoyage automatique", r["msg"], r["ok"])
+                    if r.get("freed", 0) > 50 * 1024**2:
+                        ctx["cfg"]["_notice"] = {"key": "autoclean", "level": "warn", "until": time.time() + 12 * 3600,
+                                                 "view": "storage",
+                                                 "msg": f"Nettoyage de la semaine : {r['freed'] / 1024**3:.1f} Go mis à la Corbeille. "
+                                                        "Vide-la quand tu veux pour récupérer la place."}
+        except Exception as e:  # noqa: BLE001
+            errlog.report("entretien automatique", e)
+        time.sleep(3600)
 
 
 def auto_checkup(ctx: dict):
@@ -932,6 +1001,7 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json({"values": {"interval_ms": c["interval_ms"], "history_days": c["history_days"],
                                        "log_days": c.get("log_days", 14), "internet_host": c["internet_host"],
                                        "auto_checkup_days": c["auto_checkup_days"],
+                                       "auto_clean_days": c.get("auto_clean_days", 0),
                                        "thresholds": {k: c["thresholds"].get(k) for k in settings.THRESHOLDS}},
                             "choices": settings.CHOICES, "bounds": settings.THRESHOLDS,
                             "app_mode": bool(os.environ.get("AUSPEX_TOKEN")), "version": VERSION})
@@ -963,6 +1033,17 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json(actions.browser_tabs())
             elif path == "/api/vm":
                 self._json(actions.vm_snapshot())
+            elif path == "/api/growth":
+                self._json(ctx["folders"].report())
+            elif path == "/api/system-space":
+                self._json(care.system_space(ctx["folders"]))
+            elif path == "/api/clean/preview":
+                self._json(care.safe_clean_preview())
+            elif path == "/api/ram-waste":
+                latest = ctx["latest"]() or {}
+                self._json(care.ram_waste(latest, ((latest.get("inv") or {}).get("growing")) or []))
+            elif path == "/api/self":
+                self._json(care.self_cost(ctx["log_dir"] or HERE / "logs", pace.state()))
             elif path == "/api/updates":
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 self._json(extras.app_updates(force=(q.get("force") or ["0"])[0] == "1"))
@@ -1155,6 +1236,27 @@ def make_handler(hub: Hub, ctx: dict):
                 log_act("Fermeture forcée d'appli" if body.get("force") else "Fermeture d'appli", msg, ok)
                 return self._json({"ok": ok, "msg": msg})
 
+            if path == "/api/growth/measure":
+                threading.Thread(target=care_measure, args=(ctx,), daemon=True).start()
+                return self._json({"ok": True})
+
+            if path == "/api/clean/run":
+                ids = body.get("ids")
+                if not isinstance(ids, list):
+                    return self._json({"ok": False, "msg": "Sélection manquante"}, 400)
+                r = care.safe_clean_run([str(i) for i in ids][:500])
+                log_act("Nettoyage sans risque", r["msg"], r["ok"])
+                if ctx.get("disk_reader"):
+                    ctx["disk_reader"].wake.set()
+                return self._json(r)
+
+            if path == "/api/restart":
+                if body.get("confirm") != "REDEMARRER":
+                    return self._json({"ok": False, "msg": "Confirmation manquante"}, 400)
+                ok, msg = care.restart_mac()
+                log_act("Redémarrage du Mac", msg, ok)
+                return self._json({"ok": ok, "msg": msg})
+
             if path == "/api/leftovers/trash":
                 if not isinstance(body.get("ids"), list):
                     return self._json({"ok": False, "msg": "Sélection manquante"}, 400)
@@ -1249,6 +1351,10 @@ PIDFILE = [HERE / "logs" / "auspex.pid"]
 
 def _cleanup(*_):
     try:
+        flush_csv(LOG_DIR[0])
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         pf = PIDFILE[0]
         if pf.read_text().strip() == str(os.getpid()):
             pf.unlink()
@@ -1309,6 +1415,7 @@ def main():
                 f.rename(f.with_name("auspex_" + f.name[len("sysmon_"):]))
             except OSError:
                 pass
+    LOG_DIR[0] = log_dir
     hist = None
     errlog.setup(log_dir or HERE / "logs")
     if not args.demo:
@@ -1325,8 +1432,11 @@ def main():
            "scanner": actions.Scanner(), "uninstaller": uninstall.Uninstaller(), "disk_reader": disk_reader,
            "history": hist, "dupes": dupes.DupeFinder(),
            "latest": lambda: json.loads(hub.history[-1]) if hub.history else None}
+    ctx["folders"] = care.FolderWatch((log_dir or HERE / "logs") / "folders.json")
+    ctx["cfg"]["_growth"] = ctx["folders"].report().get("alerts") or []
     if not args.demo:
         threading.Thread(target=auto_checkup, args=(ctx,), daemon=True).start()
+        threading.Thread(target=care_loop, args=(ctx,), daemon=True).start()
     ctx["checkup"] = checkup.Checkup(ctx, (log_dir or HERE / "logs") / "checkup.json" if not args.demo else None)
     url = f"http://127.0.0.1:{args.port}"
     url_tok = f"{url}/#t={token}"

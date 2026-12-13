@@ -420,4 +420,5 @@ class InventoryReader(threading.Thread):
             except Exception as e:  # noqa: BLE001
                 errlog.report("inventaire matériel", e)
             n += 1
-            time.sleep(20)
+            import pace
+            pace.sleep(20, 60)

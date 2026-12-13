@@ -4,6 +4,10 @@
 // AUCUNE action ne touche le Mac : toutes les requêtes POST sont interceptées et répondent « refusé (test) »,
 // et chaque fenêtre de confirmation est fermée par son premier bouton (Annuler).
 (async () => {
+  // Une seule recette à la fois : une seconde, lancée pendant la première, verrait les vraies requêtes
+  // remises en place par la première à sa fin, et ses clics toucheraient alors le Mac.
+  if (window.__recetteEnCours) return "Une recette tourne déjà : attends qu'elle finisse.";
+  window.__recetteEnCours = true;
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const realFetch = window.fetch;
   const posts = [];
@@ -44,6 +48,7 @@
     }
   }
   window.fetch = realFetch;
+  window.__recetteEnCours = false;
   window.removeEventListener("error", onErr); window.removeEventListener("unhandledrejection", onErr);
   const none = results.filter(r => r.effet === "AUCUN");
   window.__recette = { total: results.length, sans_effet: none, erreurs: errors, posts, results };

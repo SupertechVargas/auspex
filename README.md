@@ -55,6 +55,8 @@ Le code d'un widget WidgetKit est dans `app/widget/`. Signé « ad hoc », sans 
 ## Tests
 `python3 tests/run.py` : réglages, sécurité du serveur (jeton, hôte, origine, chemins), Touch ID exigé sur chaque action qui modifie le Mac, syntaxe JavaScript, widgets, absence de données personnelles. Lancés aussi par GitHub Actions à chaque push et pull request.
 
+`python3 tests/budget.py` : lance Auspex sans fenêtre, attend qu'il passe en veille et échoue s'il dépasse son budget (60 Mo, 1,5 % d'un cœur). Environ 2 minutes, sur Mac uniquement.
+
 `tests/recette.js` : à coller dans la console de la page d'Auspex. Il clique chaque bouton de chaque page et signale ceux qui ne font rien, sans jamais modifier le Mac (les actions sont interceptées).
 
 ## Sécurité

@@ -243,7 +243,8 @@ class HwReader(threading.Thread):
                 self.state.set(hw=hw)
             except Exception as e:  # noqa: BLE001
                 errlog.report("batterie et ports", e)
-            time.sleep(self.every)
+            import pace
+            pace.sleep(self.every, 15)
 
 
 def _plug_signature() -> tuple[bytes, list[dict]]:

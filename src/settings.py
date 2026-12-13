@@ -20,6 +20,7 @@ CHOICES = {
     "log_days": [0, 7, 14, 30],
     "internet_host": ["1.1.1.1", "8.8.8.8", "9.9.9.9"],
     "auto_checkup_days": [0, 7, 14, 30],
+    "auto_clean_days": [0, 7, 14, 30],
 }
 # seuils : [attention, critique] (ou une seule valeur) avec bornes
 THRESHOLDS = {
@@ -28,7 +29,7 @@ THRESHOLDS = {
     "net_loss_pct": (1, 100),
 }
 DEFAULTS = {"interval_ms": 1000, "history_days": 30, "log_days": 14, "internet_host": "1.1.1.1",
-            "auto_checkup_days": 7}
+            "auto_checkup_days": 7, "auto_clean_days": 0}
 
 
 def migrate():
@@ -99,4 +100,5 @@ def apply(cfg: dict):
             cfg[k] = s[k]
     cfg["history_days"] = s.get("history_days", DEFAULTS["history_days"])
     cfg["auto_checkup_days"] = s.get("auto_checkup_days", DEFAULTS["auto_checkup_days"])
+    cfg["auto_clean_days"] = s.get("auto_clean_days", DEFAULTS["auto_clean_days"])
     cfg["thresholds"].update(s.get("thresholds", {}))
