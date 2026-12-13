@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import plistlib
+import re
 import subprocess
 import threading
 import time
@@ -202,10 +203,10 @@ class HwReader(threading.Thread):
         while True:
             try:
                 # system_profiler coûte ~0,1 s de processeur : relu seulement quand un appareil change, ou toutes les 30 s
-                cur = _plug_signature()
+                cur, active = _plug_signature()
                 if cur != sig or time.time() - t_ports > 30:
                     ports, sig, t_ports = read_ports(), cur, time.time()
-                hw = {"battery": read_battery(), "ts": time.time()}
+                hw = {"battery": read_battery(), "ts": time.time(), "usbc": active}
                 hw.update(ports)
                 self.state.set(hw=hw)
             except Exception as e:  # noqa: BLE001
@@ -213,9 +214,24 @@ class HwReader(threading.Thread):
             time.sleep(self.every)
 
 
-def _plug_signature() -> bytes:
-    """Empreinte bon marché (~10 ms) de ce qui est branché : appareils USB et état des ports USB-C."""
+def _plug_signature() -> tuple[bytes, list[dict]]:
+    """Empreinte bon marché (~10 ms) de ce qui est branché, et l'état de chaque port USB-C (relu toutes les 3 s).
+
+    Un téléphone en charge seule (verrouillé, ou câble sans données) n'apparaît pas en USB : seul son port
+    passe « ConnectionActive = Yes », avec le transport « CC ». C'est ce qui permet de dire sur quel port il est.
+    """
     names = b"\n".join(ln.split(b"<class")[0].strip() for ln in
                         _run(["/usr/sbin/ioreg", "-r", "-c", "IOUSBHostDevice", "-d", "1"], timeout=5).splitlines() if b"+-o" in ln)
-    return names + \
-        _run(["/usr/sbin/ioreg", "-r", "-k", "ConnectionActive", "-d", "1"], timeout=5).count(b"ConnectionActive\" = Yes").to_bytes(2, "big")
+    txt = _run(["/usr/sbin/ioreg", "-r", "-k", "ConnectionActive", "-d", "1"], timeout=5).decode(errors="replace")
+    ports = []
+    for block in txt.split("+-o ")[1:]:
+        n = re.search(r'"PortNumber" = (\d+)', block)
+        a = re.search(r'"ConnectionActive" = (Yes|No)', block)
+        if not (n and a):
+            continue
+        tr = re.search(r'"TransportsActive" = \(([^)]*)\)', block)
+        ports.append({"port": int(n.group(1)), "active": a.group(1) == "Yes",
+                      "transports": re.findall(r'"([^"]+)"', tr.group(1)) if tr else []})
+    ports.sort(key=lambda x: x["port"])
+    sig = names + "".join(f"{x['port']}{int(x['active'])}{','.join(x['transports'])};" for x in ports).encode()
+    return sig, ports

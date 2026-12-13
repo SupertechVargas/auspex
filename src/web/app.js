@@ -321,7 +321,7 @@ function flowFrame(dt) {
 const fmtW = w => w == null ? "—" : nf(w, w < 10 ? 1 : 0) + " W";
 const fmtMin = m => m == null ? "—" : m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`;
 const PORT_ICO = `<svg viewBox="0 0 38 38"><rect x="6" y="13" width="26" height="12" rx="6"/><path d="M12 19h14"/></svg>`;
-let usbKnown = null;
+let usbKnown = null, portKnown = null;
 function portDetail(pd, plugged) {
   const c = pd.contract ? pd.pdos[pd.contract - 1] : null;
   const best = pd.pdos.reduce((m, x) => x.w > (m ? m.w : 0) ? x : m, null);
@@ -388,7 +388,8 @@ function renderPower(s) {
     const pd0 = pds.find(x => String(x.n) === String(q.id)) || pds[i];
     // contrat de charge actif seulement si le Mac est vraiment sur secteur
     const pd = pd0 && { ...pd0, connected: plugged && !!pd0.contract };
-    const po = ((hw.battery || {}).power_out || []).find(x => String(x.port) === String(q.id) && x.w > 0.05);
+    const dev = pluggedDevices(s).find(d => d.out && String(d.port) === String(q.id));
+    const po = dev && dev.out;
     const busy = q.busy || (pd && pd.connected) || !!po;
     const live = po ? `<div class="port-live"><svg viewBox="0 0 200 14" preserveAspectRatio="none"><path d="M0 7H200"/><path class="run" d="M0 7H200" style="animation-duration:${Math.max(0.35, 2.4 - po.w / 5).toFixed(2)}s"/></svg>
         <small>${T(`Donne <b>${nf(po.w, 1)} W</b> à l'appareil · ${nf(po.v, 2)} V · ${nf(po.a, 2)} A${po.contract_w ? ` · ${nf(po.contract_w, 0)} W accordés au plus` : ""}`,
@@ -411,6 +412,14 @@ function renderPower(s) {
     for (const nm of usbKnown) if (!names.has(nm)) toast(`Débranché : ${esc(nm)}`);
   }
   if (hw.ts) usbKnown = names;
+  const act = new Map((hw.usbc || []).map(u => [u.port, u.active]));
+  if (portKnown && hw.usbc) for (const [n, on] of act) {
+    if (portKnown.get(n) === on) continue;
+    const d = pluggedDevices(s).find(x => String(x.port) === String(n));
+    toast(on ? T(`Branché sur le <b>port ${n}</b> : ${esc(d ? d.name : "appareil")}`, `Plugged into <b>port ${n}</b>: ${esc(d ? d.name : "device")}`)
+             : T(`Débranché du port ${n}`, `Unplugged from port ${n}`));
+  }
+  if (hw.usbc) portKnown = act;
 }
 
 // ---------------------------------------------------------------- inventaire détaillé (mémoire, SSD, matériel)
@@ -757,7 +766,10 @@ function pluggedDevices(s) {
   for (const p of hw.ports || []) for (const d of p.devices || []) if (d.name && !out.some(x => x.name === d.name))
     out.push({ name: d.name, vendor: d.vendor, speed: d.speed, bus: "Thunderbolt", port: p.id });
   // puissance réellement fournie par port : on la rattache à l'appareil, ou on crée « appareil en charge »
-  const pos = ((hw.battery || {}).power_out || []).filter(po => po.w > 0.05);
+  const outs = (hw.battery || {}).power_out || [];
+  const pos = (hw.usbc || []).filter(u => u.active && !(u.transports || []).some(t => /USB|CIO|DisplayPort/.test(t))  && !chargerOn(hw, u.port))
+    .map(u => outs.find(o => String(o.port) === String(u.port)) || { port: u.port, w: 0, v: 0, a: 0, contract_w: 0 });
+  for (const po of outs.filter(o => o.w > 0.05)) if (!pos.some(x => String(x.port) === String(po.port))) pos.push(po);
   for (const po of pos) {
     const d = out.find(x => x.port != null && String(x.port) === String(po.port)) || (out.length === 1 && pos.length === 1 ? out[0] : null);
     if (d) d.out = po;
@@ -765,6 +777,8 @@ function pluggedDevices(s) {
   }
   return out;
 }
+// le port où est branché le chargeur du Mac n'est pas un « appareil »
+const chargerOn = (hw, port) => { const b = hw.battery || {}; return !!(b.plugged && b.adapter && !(b.power_out || []).some(o => String(o.port) === String(port) && o.w > 0.05)) && (hw.usbc || []).filter(u => u.active).length === 1; };
 const mAtoW = ma => ma != null ? nf(5 * ma / 1000, 1) + " W" : null;   // les appareils USB sont alimentés en 5 V
 function renderPlugged(s) {
   const inv = s.inv || {}, devs = pluggedDevices(s), disks = inv.ext_disks || [], bt = inv.bluetooth, tc = inv.typec || [];
@@ -780,7 +794,7 @@ function renderPlugged(s) {
   const html = []
     .concat(devs.map(d => card(d.out ? I.bolt : I.usb, d.name, [d.vendor, d.kind ? T(d.kind, KIND_EN[d.kind] || d.kind) : null].filter(Boolean).join(" · "), [
       [T("Branché en", "Connected via"), d.bus + (d.port ? ` · port ${d.port}` : "")],
-      [T("Le Mac lui donne", "The Mac gives it"), d.out ? `${nf(d.out.w, 1)} W (${nf(d.out.v, 2)} V · ${nf(d.out.a, 2)} A)` : null],
+      [T("Le Mac lui donne", "The Mac gives it"), d.out ? (d.out.w > 0.05 ? `${nf(d.out.w, 1)} W (${nf(d.out.v, 2)} V · ${nf(d.out.a, 2)} A)` : T("rien pour l'instant (charge finie ou en pause)", "nothing right now (charged or paused)")) : null],
       [T("Puissance accordée", "Power granted"), d.out && d.out.contract_w ? T(`${nf(d.out.contract_w, 0)} W au plus (${nf(d.out.cfg_v, 0)} V · ${nf(d.out.cfg_a, 1)} A)`, `up to ${nf(d.out.contract_w, 0)} W (${nf(d.out.cfg_v, 0)} V · ${nf(d.out.cfg_a, 1)} A)`) : null],
       [T("Remarque", "Note"), d.chargeOnly ? T("pour voir son nom, déverrouille-le et touche « Se fier »", "to see its name, unlock it and tap “Trust”") : null],
       [T("Vitesse du lien", "Link speed"), d.speed],
