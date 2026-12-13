@@ -113,7 +113,8 @@ def assets_version() -> str:
     """Change dès qu'un fichier de l'interface est modifié : la page se recharge alors d'elle-même."""
     try:
         web = HERE / "web"
-        files = [web / f for f in ("index.html", "app.css", "app.js", "dash.css", "dash.js", "i18n.js")]
+        files = [web / f for f in ("index.html", "tokens.css", "app.css", "app.js", "dash.css", "dash.js", "i18n.js",
+                                   "boot.js", "layouts.css", "layouts.js")]
         files += [web / "widgets" / f for k in ("js", "css") for f in widget_files(web)[k]]
         return str(int(max(f.stat().st_mtime for f in files)))
     except OSError:
@@ -726,6 +727,8 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
 STATIC = {"/app.css": "text/css; charset=utf-8", "/app.js": "application/javascript; charset=utf-8",
           "/dash.css": "text/css; charset=utf-8", "/dash.js": "application/javascript; charset=utf-8",
           "/i18n.js": "application/javascript; charset=utf-8",
+          "/tokens.css": "text/css; charset=utf-8", "/layouts.css": "text/css; charset=utf-8",
+          "/boot.js": "application/javascript; charset=utf-8", "/layouts.js": "application/javascript; charset=utf-8",
           "/icon.png": "image/png"}
 WIDGET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}\.(js|css)$")
 

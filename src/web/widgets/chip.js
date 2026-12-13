@@ -19,13 +19,13 @@ Auspex.widget({
       S("rect", { class: "sil", x: 18, y: 18, width: 372, height: 294, rx: 10 }, svg);
       const block = (x, y, w, h, label, n, cols, kind, tier) => {
         const g = S("g", {}, svg);
-        S("rect", { class: "blk", x, y, width: w, height: h, rx: 7, fill: "rgba(255,255,255,.04)" }, g);
+        S("rect", { class: "blk", x, y, width: w, height: h, rx: 7 }, g);
         S("text", { class: "lbl", x: x + 10, y: y + 17 }, g).textContent = label;
         const sl = S("text", { class: "lbl s", x: x + w - 10, y: y + 17, "text-anchor": "end" }, g);
         const rows = Math.ceil(n / cols), gap = 6, cw = (w - 20 - gap * (cols - 1)) / cols, ch = (h - 34 - gap * (rows - 1)) / rows;
         for (let i = 0; i < n; i++) {
           const cx = x + 10 + (i % cols) * (cw + gap), cy = y + 26 + Math.floor(i / cols) * (ch + gap);
-          const r = S("rect", { class: "core", x: cx, y: cy, width: cw, height: ch, rx: 5, fill: "#27313d" }, g);
+          const r = S("rect", { class: "core", x: cx, y: cy, width: cw, height: ch, rx: 5, fill: tok("--die-cell") }, g);
           const t = S("text", { class: "lbl s", x: cx + cw / 2, y: cy + ch / 2 + 4, "text-anchor": "middle" }, g);
           die.cells.push({ r, t, kind, tier, i });
         }
@@ -36,10 +36,10 @@ Auspex.widget({
       die.gSub = block(32, 174, 344, 124, `GPU ${ng} ${api.t({ fr: "cœurs", en: "cores" })}`, ng, Math.ceil(ng / 2), "gpu");
       const memGb = s.soc.mem_gb || 8, packs = 2;
       const defs = S("defs", {}, svg), lg = S("linearGradient", { id: uid + "g", x1: 0, y1: 1, x2: 0, y2: 0 }, defs);
-      S("stop", { offset: "0", "stop-color": "#2F55D4" }, lg); S("stop", { offset: "1", "stop-color": "#6E8CFF" }, lg);
+      die.stops = [S("stop", { offset: "0", "stop-color": tok("--accent") }, lg), S("stop", { offset: "1", "stop-color": tok("--teal-sys") }, lg)];
       for (let k = 0; k < packs; k++) {
         const y = 18 + k * 152, g = S("g", {}, svg);
-        S("rect", { x: 408, y, width: 134, height: 142, rx: 10, fill: "#27313d" }, g);
+        S("rect", { class: "ram", x: 408, y, width: 134, height: 142, rx: 10 }, g);
         const clip = S("clipPath", { id: uid + "m" + k }, g); S("rect", { x: 408, y, width: 134, height: 142, rx: 10 }, clip);
         const fill = S("rect", { x: 408, y: y + 142, width: 134, height: 0, fill: `url(#${uid}g)`, "clip-path": `url(#${uid}m${k})`, style: "transition: y .8s, height .8s" }, g);
         S("text", { class: "lbl", x: 420, y: y + 22 }, g).textContent = `RAM ${memGb / packs} ${api.fmt.GB}`;
@@ -47,14 +47,21 @@ Auspex.widget({
       }
       die.built = true;
     }
+    // Couleurs lues dans tokens.css (clair/sombre, accent) : aucune couleur écrite ici.
+    const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const rgb = h => /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) : [128, 128, 128];
+    let pal = null, palKey = "";
     const heat = u => {
-      const st = [[0, [39, 49, 61]], [.35, [47, 85, 212]], [.7, [110, 140, 255]], [.85, [240, 169, 42]], [1, [255, 106, 92]]];
+      const key = document.documentElement.dataset.scheme + tok("--accent");
+      if (!pal || key !== palKey) { palKey = key;
+        pal = [[0, rgb(tok("--die-cell"))], [.35, rgb(tok("--accent"))], [.7, rgb(tok("--teal-sys"))], [.85, rgb(tok("--orange"))], [1, rgb(tok("--red"))]];
+        if (die.stops) { die.stops[0].setAttribute("stop-color", tok("--accent")); die.stops[1].setAttribute("stop-color", tok("--teal-sys")); } }
       u = Math.max(0, Math.min(1, u || 0));
-      for (let i = 1; i < st.length; i++) if (u <= st[i][0]) {
-        const [a, ca] = st[i - 1], [b, cb] = st[i], f = (u - a) / (b - a);
+      for (let i = 1; i < pal.length; i++) if (u <= pal[i][0]) {
+        const [a, ca] = pal[i - 1], [b, cb] = pal[i], f = (u - a) / (b - a);
         return `rgb(${ca.map((v, k) => Math.round(v + (cb[k] - v) * f)).join(",")})`;
       }
-      return "rgb(255,106,92)";
+      return `rgb(${pal[pal.length - 1][1].join(",")})`;
     };
     svg.addEventListener("mousemove", ev => {
       const c = die.cells.find(x => x.r === ev.target);

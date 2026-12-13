@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Auspex</title>
+<link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/dash.css">
+<link rel="stylesheet" href="/layouts.css">
+<script src="/boot.js"></script>
 <link rel="icon" href="/icon.png">
 </head>
 <body>
@@ -521,13 +524,18 @@
         <div class="panel set">
           <h2>Apparence</h2>
           <div class="set-row"><span>Langue<small>La page se recharge pour changer de langue.</small></span><div class="seg" data-pref="lang"><button data-v="auto">Auto</button><button data-v="fr">Français</button><button data-v="en">English</button></div></div>
+          <div class="set-row set-layout"><span>Affichage<small>La façon de ranger les pages. Rien d'autre ne change.</small></span>
+            <div class="seg layout-pick" data-pref="layout" role="radiogroup" aria-label="Affichage">
+              <button data-v="auspex" role="radio"><i class="lp lp-auspex" aria-hidden="true"><s></s><u></u><u></u><u></u></i>Auspex</button>
+              <button data-v="verre" role="radio"><i class="lp lp-verre" aria-hidden="true"><s></s><u></u><u></u><u></u></i>Verre</button>
+              <button data-v="tableau" role="radio"><i class="lp lp-tableau" aria-hidden="true"><s></s><u></u><u></u><u></u></i>Tableau</button>
+            </div></div>
           <div class="set-row"><span>Thème</span><div class="seg" data-pref="theme"><button data-v="auto">Auto</button><button data-v="light">Clair</button><button data-v="dark">Sombre</button></div></div>
           <div class="set-row"><span>Couleur d'accent</span><div class="swatches" id="set-accent"></div></div>
           <div class="set-row"><span>Densité</span><div class="seg" data-pref="density"><button data-v="comfort">Confort</button><button data-v="compact">Compacte</button></div></div>
           <div class="set-row"><span>Taille du texte</span><div class="seg" data-pref="zoom"><button data-v="0.9">90 %</button><button data-v="1">100 %</button><button data-v="1.1">110 %</button><button data-v="1.2">120 %</button></div></div>
           <div class="set-row"><span>Animations<small>Jauges et graphiques animés. Les couper économise un peu de batterie.</small></span><label class="switch"><input type="checkbox" data-pref="anim"><i></i></label></div>
           <div class="set-row"><span>Contraste renforcé<small>Textes secondaires plus foncés, bordures plus nettes.</small></span><label class="switch"><input type="checkbox" data-pref="contrast"><i></i></label></div>
-          <div class="set-row" data-app><span>Barre latérale translucide<small>Laisse deviner le fond de la fenêtre.</small></span><label class="switch"><input type="checkbox" data-pref="glass"><i></i></label></div>
           <div class="set-row"><span>Partager le thème<small>Un petit fichier .json avec ces choix d'apparence, à envoyer ou à réimporter.</small></span>
             <div class="theme-io"><input type="text" id="theme-name" maxlength="40" placeholder="Nom du thème" aria-label="Nom du thème">
               <button class="ghost small" id="theme-export">Exporter</button><button class="ghost small" id="theme-import">Importer</button>
@@ -644,5 +652,6 @@
 <script src="/i18n.js"></script>
 <script src="/dash.js"></script>
 <script src="/app.js"></script>
+<script src="/layouts.js"></script>
 </body>
 </html>

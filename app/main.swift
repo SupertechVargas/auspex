@@ -155,6 +155,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                                                             name: NSNotification.Name("com.apple.screenIsLocked"), object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(relock),
                                                           name: NSWorkspace.willSleepNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(systemLookChanged(_:)),
+                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(systemLookChanged(_:)),
+                                                          name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         buildMainMenu()
         buildStatusItem()
         let nc = UNUserNotificationCenter.current()
@@ -318,6 +322,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         cfg.userContentController.addUserScript(WKUserScript(
             source: "Object.defineProperty(window, '__AUSPEX_TOKEN__', {value: '\(accessToken)', writable: false});",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        cfg.userContentController.addUserScript(WKUserScript(
+            source: "window.__AUSPEX_SYS__ = \(sysJSON());", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.setValue(false, forKey: "drawsBackground")
         wv.navigationDelegate = self
@@ -331,6 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         fx.material = .sidebar
         fx.blendingMode = .behindWindow
         fx.state = .followsWindowActiveState
+        visualEffect = fx
         wv.autoresizingMask = [.width, .height]
         fx.addSubview(wv)
         w.contentView = fx
@@ -344,6 +351,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         window = w; webView = wv
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: apparence de macOS transmise à la page (6.0)
+    // Couleur d'accent choisie dans Réglages Système (en clair et en sombre) et « Réduire la transparence ».
+    weak var visualEffect: NSVisualEffectView?
+    func accentHex(_ name: NSAppearance.Name) -> String {
+        var out = "#007AFF"
+        NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+            if let c = NSColor.controlAccentColor.usingColorSpace(.sRGB) {
+                out = String(format: "#%02X%02X%02X", Int((c.redComponent * 255).rounded()),
+                             Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+            }
+        }
+        return out
+    }
+    func sysJSON() -> String {
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        return "{\"accent\":\"\(accentHex(.aqua))\",\"accentDark\":\"\(accentHex(.darkAqua))\",\"reduceTransparency\":\(reduce ? "true" : "false")}"
+    }
+    @objc func systemLookChanged(_ note: Notification) {
+        visualEffect?.state = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? .inactive : .followsWindowActiveState
+        webView?.evaluateJavaScript("window.auspexSys && window.auspexSys(\(sysJSON()))", completionHandler: nil)
     }
 
     // Fenêtre fermée : on libère complètement la page (0 % de CPU pour WebKit) ;

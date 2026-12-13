@@ -1,0 +1,103 @@
+/* Auspex 6.0 — jetons de couleur, de texte et de forme.
+ * C'est le SEUL fichier où une couleur est écrite en clair (le test « couleurs en dur » le vérifie).
+ * Couleurs système de macOS. Le mode sombre est posé par boot.js / app.js sur <html data-scheme="dark">,
+ * d'après le réglage Thème (Auto suit macOS) : un seul bloc clair, un seul bloc sombre. */
+:root {
+  color-scheme: light;
+  /* couleurs système (clair) */
+  --blue: #007AFF; --green: #34C759; --orange: #FF9500; --red: #FF3B30; --purple: #AF52DE;
+  --teal-sys: #30B0C7; --gray: #8E8E93; --pink: #FF2D55; --yellow: #FFCC00; --indigo: #5856D6;
+  /* variantes lisibles en texte (contraste ≥ 4,5:1 sur les fonds de l'app) */
+  --green-ink: #1F7A35; --orange-ink: #B25000; --red-ink: #D70015; --purple-ink: #8E3CB8; --blue-ink: #0062CC;
+  /* fonds */
+  --win: #ECECEC;            /* fond de fenêtre (derrière les groupes) */
+  --bg: #F5F5F7;             /* zone de contenu */
+  --panel: #FFFFFF;          /* listes groupées, tuiles */
+  --sunk: #EDEDF0;           /* remplissage de contrôle, pistes de jauge */
+  --fill: #E3E3E8;           /* bouton gris */
+  --fill-hover: #D8D8DE;
+  --side-bg: #E6E6EA;        /* barre latérale hors app (pas de translucidité native) */
+  --side-glass: rgba(236, 236, 240, .55);
+  --die-bg: #1C1C1E; --die-cell: #2C2C2E; --die-edge: #3A3A3C; --die-ink: rgba(255, 255, 255, .78); --die-ink-2: rgba(255, 255, 255, .55);
+  --die-blk: rgba(255, 255, 255, .05);
+  /* textes : primaire, secondaire (~60 %), tertiaire (garde-fou 4,5:1) */
+  --ink: #1D1D1F;
+  --ink-2: #5C5C61;
+  --ink-3: #6E6E73;
+  --on-accent: #FFFFFF;
+  --on-accent-dark: #1D1D1F;   /* texte sur un accent clair (jaune) */
+  --line: #E0E0E4;           /* séparateurs 0,5 px */
+  --line-strong: #CFCFD4;
+  --seg-on: #FFFFFF;
+  --knob: #FFFFFF;
+  /* verre léger (tuiles, en-têtes) */
+  --glass: rgba(255, 255, 255, .72);
+  --glass-strong: rgba(255, 255, 255, .86);
+  --glass-edge: rgba(255, 255, 255, .7);
+  --glass-line: rgba(0, 0, 0, .06);
+  --scrim: rgba(0, 0, 0, .28);
+  --shadow: 0 0 0 .5px rgba(0, 0, 0, .06), 0 1px 2px rgba(0, 0, 0, .05);
+  --shadow-pop: 0 12px 40px rgba(0, 0, 0, .18), 0 0 0 .5px rgba(0, 0, 0, .08);
+  --shade-1: rgba(0, 0, 0, .12);
+  --shade-2: rgba(0, 0, 0, .25);
+  --hi-1: rgba(255, 255, 255, .45);
+  --hi-2: rgba(255, 255, 255, .55);
+  /* affichage « Verre » : fond de bureau flouté */
+  --desk-a: #C9D6EA; --desk-b: #E8D9E8; --desk-c: #D6E8E0;
+  /* rapport imprimé (toujours clair) */
+  --print-ink: #111111; --print-ink-2: #333333; --print-ink-3: #555555; --print-line: #CCCCCC; --print-rule: #999999;
+  --print-bg: #FFFFFF; --print-ok: #1F7A35; --print-warn: #B25000; --print-bad: #D70015;
+}
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+  --blue: #0A84FF; --green: #30D158; --orange: #FF9F0A; --red: #FF453A; --purple: #BF5AF2;
+  --teal-sys: #40C8E0; --gray: #8E8E93; --pink: #FF375F; --yellow: #FFD60A; --indigo: #5E5CE6;
+  --green-ink: #30D158; --orange-ink: #FF9F0A; --red-ink: #FF6961; --purple-ink: #D08CF5; --blue-ink: #409CFF;
+  --win: #1E1E1E;
+  --bg: #1E1E1E;
+  --panel: #2A2A2C;
+  --sunk: #3A3A3C;
+  --fill: #3F3F42;
+  --fill-hover: #4A4A4E;
+  --side-bg: #262628;
+  --side-glass: rgba(40, 40, 42, .5);
+  --die-bg: #141416; --die-cell: #2C2C2E; --die-edge: #3A3A3C;
+  --ink: #F5F5F7;
+  --ink-2: #AEAEB2;
+  --ink-3: #98989D;
+  --line: #3A3A3D;
+  --line-strong: #4A4A4E;
+  --seg-on: #636366;
+  --knob: #F5F5F7;
+  --glass: rgba(44, 44, 46, .72);
+  --glass-strong: rgba(44, 44, 46, .86);
+  --glass-edge: rgba(255, 255, 255, .1);
+  --glass-line: rgba(255, 255, 255, .06);
+  --scrim: rgba(0, 0, 0, .5);
+  --shadow: 0 0 0 .5px rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-pop: 0 16px 48px rgba(0, 0, 0, .5), 0 0 0 .5px rgba(255, 255, 255, .1);
+  --shade-1: rgba(0, 0, 0, .3);
+  --shade-2: rgba(0, 0, 0, .45);
+  --desk-a: #1F2A3D; --desk-b: #2E2236; --desk-c: #1D3029;
+}
+:root {
+  /* rôles (les anciens noms restent pour ne rien casser) */
+  --accent: var(--blue);
+  --cobalt: var(--accent);
+  --cobalt-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-ink: var(--blue-ink);
+  --teal: var(--green);       /* « tout va bien » */
+  --teal-ink: var(--green-ink);
+  --amber: var(--orange);
+  --amber-ink: var(--orange-ink);
+  --gpu: var(--purple);
+  /* texte : 6 tailles */
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-15: 15px; --fs-20: 20px; --fs-26: 26px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-d: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+  /* 3 arrondis : fenêtre/tuile, groupe, contrôle */
+  --r-lg: 16px; --r-md: 10px; --r-sm: 6px;
+  --hair: .5px;
+}
+/* contraste renforcé (réglage) */
+:root.contrast { --ink-2: color-mix(in srgb, var(--ink) 85%, var(--bg)); --ink-3: color-mix(in srgb, var(--ink) 72%, var(--bg)); --line: var(--line-strong); }

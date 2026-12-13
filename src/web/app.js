@@ -24,17 +24,23 @@ const IN_APP = !!(window.webkit && window.webkit.messageHandlers && window.webki
 document.documentElement.classList.add(IN_APP ? "in-app" : "in-browser");
 
 // Apparence : gardée dans ce navigateur (ou dans l'app), appliquée avant le premier dessin.
-const LOOK_DEFAULT = { theme: "auto", accent: "cobalt", accentHex: "#2F55D4", density: "comfort", zoom: "1", anim: true, contrast: false, glass: false, lang: "auto" };
-const ACCENTS = { cobalt: ["#2F55D4", "#6E8CFF"], lagon: ["#0B7F86", "#38C6CF"], violet: ["#6D45C8", "#A98BFF"],
-                  cuivre: ["#B5561B", "#FF9B5C"], graphite: ["#46525F", "#B4C0CC"] };
+const LOOK_DEFAULT = { theme: "auto", accent: "system", accentHex: "#007AFF", density: "comfort", zoom: "1", anim: true, contrast: false, layout: "auspex", lang: "auto" };
+// Couleurs d'accent de macOS (clair, sombre). Seule table de couleurs écrite en clair hors tokens.css :
+// les pastilles de Réglages doivent montrer la couleur avant qu'elle soit appliquée.
+const ACCENTS = { bleu: ["#007AFF", "#0A84FF"], violet: ["#AF52DE", "#BF5AF2"], rose: ["#FF2D55", "#FF375F"], rouge: ["#FF3B30", "#FF453A"],
+                  orange: ["#FF9500", "#FF9F0A"], jaune: ["#FFCC00", "#FFD60A"], vert: ["#34C759", "#30D158"], graphite: ["#8E8E93", "#98989D"] };
+const ACCENT_NAMES = { system: "Comme le Mac", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", jaune: "Jaune", vert: "Vert", graphite: "Graphite" };
+// Anciennes couleurs d'Auspex 5 (réglage gardé ou thème importé) : la plus proche dans la liste de macOS.
+const ACCENT_OLD = { cobalt: "bleu", lagon: "vert", cuivre: "orange" };
 // Toute apparence lue (stockage, fichier de thème importé) passe par ce filtre : seules les valeurs connues restent.
-const LOOK_CHOICES = { theme: ["auto", "light", "dark"], accent: [...Object.keys(ACCENTS), "custom"], density: ["comfort", "compact"],
-                       zoom: ["0.9", "1", "1.1", "1.2"], lang: ["auto", "fr", "en"] };
+const LOOK_CHOICES = { theme: ["auto", "light", "dark"], accent: ["system", ...Object.keys(ACCENTS), "custom"], density: ["comfort", "compact"],
+                       zoom: ["0.9", "1", "1.1", "1.2"], layout: ["auspex", "verre", "tableau"], lang: ["auto", "fr", "en"] };
 function cleanLook(o) {
   const out = { ...LOOK_DEFAULT };
   if (!o || typeof o !== "object") return out;
+  if (typeof o.accent === "string" && ACCENT_OLD[o.accent]) o = { ...o, accent: ACCENT_OLD[o.accent] };
   for (const [k, list] of Object.entries(LOOK_CHOICES)) if (list.includes(String(o[k]))) out[k] = String(o[k]);
-  for (const k of ["anim", "contrast", "glass"]) if (typeof o[k] === "boolean") out[k] = o[k];
+  for (const k of ["anim", "contrast"]) if (typeof o[k] === "boolean") out[k] = o[k];
   if (typeof o.accentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(o.accentHex)) out.accentHex = o.accentHex.toUpperCase();
   return out;
 }
@@ -45,22 +51,34 @@ function mixHex(a, b, f) {
   const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   return "#" + p(a).map((v, i) => Math.round(v + (p(b)[i] - v) * f).toString(16).padStart(2, "0")).join("");
 }
+// Ce que l'app native dit du Mac : couleur d'accent choisie dans Réglages Système, « réduire la transparence ».
+let SYS = (window.__AUSPEX_SYS__ && typeof window.__AUSPEX_SYS__ === "object") ? window.__AUSPEX_SYS__ : {};
+const HEX = /^#[0-9A-F]{6}$/i;
 let REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches || !LOOK.anim;
 function applyLook() {
   const r = document.documentElement;
   if (LOOK.theme === "auto") r.removeAttribute("data-theme"); else r.dataset.theme = LOOK.theme;
   const dark = LOOK.theme === "dark" || (LOOK.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  const ac = LOOK.accent === "custom" ? [LOOK.accentHex, mixHex(LOOK.accentHex, "#FFFFFF", .35)] : ACCENTS[LOOK.accent] || ACCENTS.cobalt;
-  if (LOOK.accent === "cobalt") { r.style.removeProperty("--cobalt"); r.style.removeProperty("--cobalt-soft"); }
-  else { const c = ac[dark ? 1 : 0]; r.style.setProperty("--cobalt", c); r.style.setProperty("--cobalt-soft", c + (dark ? "2E" : "24")); }
+  r.dataset.scheme = dark ? "dark" : "light";
+  r.dataset.layout = LOOK.layout;
+  let ac = null;
+  if (LOOK.accent === "custom") ac = [LOOK.accentHex, mixHex(LOOK.accentHex, "#FFFFFF", .35)];
+  else if (LOOK.accent === "system") ac = HEX.test(SYS.accent || "") ? [SYS.accent, HEX.test(SYS.accentDark || "") ? SYS.accentDark : SYS.accent] : null;
+  else ac = ACCENTS[LOOK.accent] || null;
+  if (!ac || (LOOK.accent === "bleu")) { r.style.removeProperty("--accent"); r.style.removeProperty("--accent-ink"); }
+  else { const c = ac[dark ? 1 : 0]; r.style.setProperty("--accent", c);
+    // texte en couleur d'accent : assombri en clair (jaune, vert…) pour rester lisible
+    r.style.setProperty("--accent-ink", dark ? c : mixHex(c, "#000000", LOOK.accent === "jaune" ? .5 : .22)); }
   r.classList.toggle("compact", LOOK.density === "compact");
   r.classList.toggle("noanim", !LOOK.anim);
   r.classList.toggle("contrast", !!LOOK.contrast);
-  r.classList.toggle("glass", !!LOOK.glass && IN_APP);
+  r.classList.toggle("opaque", !!SYS.reduceTransparency);
   if (!IN_APP) r.style.zoom = LOOK.zoom === "1" ? "" : LOOK.zoom;
   REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches || !LOOK.anim;
 }
 applyLook();
+// Appelé par l'app quand l'accent ou la transparence de macOS changent.
+window.auspexSys = o => { if (o && typeof o === "object") { SYS = o; applyLook(); if (typeof readColors === "function") { readColors(); dirty = true; } } };
 // Langue : réglage « auto » = langue de macOS. L'anglais est appliqué par i18n.js sur ce qui s'affiche.
 const LANG = LOOK.lang !== "auto" ? LOOK.lang : (navigator.language || "fr").toLowerCase().startsWith("fr") ? "fr" : "en";
 window.AuspexI18n && AuspexI18n.setLang(LANG);
@@ -93,8 +111,8 @@ function fmtUptime(s) {
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 let C = {};
 function readColors() {
-  C = { cobalt: css("--cobalt"), gpu: css("--gpu"), teal: css("--teal"), amber: css("--amber"), red: css("--red"),
-        ink3: css("--ink-3"), line: css("--line"), ink2: css("--ink-2") };
+  C = { cobalt: css("--accent"), gpu: css("--purple"), teal: css("--green"), amber: css("--orange"), red: css("--red"),
+        cyan: css("--teal-sys"), ink: css("--ink"), ink3: css("--ink-3"), line: css("--line"), ink2: css("--ink-2"), panel: css("--panel") };
 }
 readColors();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { applyLook(); readColors(); dirty = true; });
@@ -1904,8 +1922,9 @@ const TH_LABELS = { cpu_temp: ["Température processeur", "°C"], gpu_temp: ["Te
 let setSrv = null, setDraft = null;
 function saveLook() { localStorage.setItem("auspex-look", JSON.stringify(LOOK)); applyLook(); readColors(); dirty = true; if (typeof kick === "function") kick(); }
 function markSeg(seg, v) { $$("button", seg).forEach(b => b.classList.toggle("on", b.dataset.v === String(v))); }
-$("#set-accent").innerHTML = Object.entries(ACCENTS).map(([k, [l, d]]) =>
-  `<button data-ac="${k}" title="${k[0].toUpperCase() + k.slice(1)}" aria-label="Accent ${k}" style="--c:${l}"></button>`).join("");
+$("#set-accent").innerHTML = `<button data-ac="system" class="sw-system" title="${esc(ACCENT_NAMES.system)}" aria-label="Accent : ${esc(ACCENT_NAMES.system)}"></button>` +
+  Object.entries(ACCENTS).map(([k, [l]]) =>
+  `<button data-ac="${k}" title="${esc(ACCENT_NAMES[k])}" aria-label="Accent : ${esc(ACCENT_NAMES[k])}" style="--c:${l}"></button>`).join("");
 $("#set-accent").insertAdjacentHTML("beforeend", `<label class="sw-custom" title="Couleur personnalisée"><input type="color" id="set-accent-custom" aria-label="Couleur d'accent personnalisée"></label>`);
 $$("#set-accent button").forEach(b => b.addEventListener("click", () => { LOOK.accent = b.dataset.ac; saveLook(); paintLook(); }));
 $("#set-accent-custom").addEventListener("input", e => { LOOK.accent = "custom"; LOOK.accentHex = e.target.value.toUpperCase(); saveLook(); paintLook(); });
