@@ -748,3 +748,14 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .fm-bar b { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #fmap-drill .fmap-row b { white-space: nowrap; }
 #fmap-drill .fmap-row b .linkbtn { margin-left: 8px; font-weight: 400; }
+
+/* --- port qui alimente un appareil : il s'allume et le courant circule --- */
+.port.live { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal) inset, 0 0 18px -6px var(--teal); animation: portglow 2.4s ease-in-out infinite; }
+@keyframes portglow { 50% { box-shadow: 0 0 0 1px var(--teal) inset, 0 0 26px -4px var(--teal); } }
+.port-live { grid-column: 1 / -1; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.port-live svg { width: 100%; height: 14px; display: block; overflow: visible; }
+.port-live path { stroke: var(--line); stroke-width: 3; fill: none; stroke-linecap: round; }
+.port-live path.run { stroke: var(--teal); stroke-dasharray: 6 14; animation: portrun 1s linear infinite; }
+@keyframes portrun { to { stroke-dashoffset: -40; } }
+.port-live small b { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .port.live, .port-live path.run { animation: none; } }

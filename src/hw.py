@@ -76,6 +76,12 @@ def read_battery() -> dict | None:
         "wh_full": round(full * volts / 1e6, 1) if full and volts else None,
         "plugs": sum(int(p.get("PortControllerAttachCount") or 0) for p in d.get("PortControllerInfo") or []) or None,
         "extra": read_battery_extra(),
+        # Ce que le Mac fournit à un appareil branché (téléphone en charge…), mesuré par le contrôleur du port.
+        "power_out": [{"port": po.get("PortIndex"), "w": (po.get("Watts") or 0) / 1000,
+                       "v": (po.get("AdapterVoltage") or 0) / 1000, "a": (po.get("Current") or 0) / 1000,
+                       "contract_w": (po.get("PDPowermW") or 0) / 1000,
+                       "cfg_v": (po.get("ConfiguredVoltage") or 0) / 1000, "cfg_a": (po.get("ConfiguredCurrent") or 0) / 1000}
+                      for po in d.get("PowerOutDetails") or [] if isinstance(po, dict)],
     }
 
 

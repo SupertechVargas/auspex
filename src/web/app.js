@@ -109,6 +109,7 @@ const SENSITIVE = {
   "/api/dupes/trash": "mettre des fichiers à la Corbeille",
   "/api/boost": "fermer des applis et libérer de la mémoire", "/api/lowpower": "changer le mode Économie d'énergie",
   "/api/settings": "modifier les réglages d'Auspex",
+  "/api/startup/toggle": "changer ce qui démarre tout seul", "/api/tabs/close": "fermer un onglet",
 };
 async function post(path, body = {}) {
   const auth = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.auspexAuth;
@@ -309,7 +310,7 @@ function flowFrame(dt) {
   };
   if (flow.plugged) { spawn("AM", flow.pin); spawn("MS", flow.sys); spawn("MB", flow.bat); }
   else { spawn("MB", flow.sys, true); spawn("MS", flow.sys); }
-  if (flow.devs) spawn("MD", 2);
+  if (flow.devs) spawn("MD", flow.devs);
   flow.dots = flow.dots.filter(d => {
     d.t += dt * 0.9;
     if (d.t >= 1) { d.el.remove(); return false; }
@@ -387,11 +388,15 @@ function renderPower(s) {
     const pd0 = pds.find(x => String(x.n) === String(q.id)) || pds[i];
     // contrat de charge actif seulement si le Mac est vraiment sur secteur
     const pd = pd0 && { ...pd0, connected: plugged && !!pd0.contract };
-    const busy = q.busy || (pd && pd.connected);
-    return `<div class="port ${busy ? "busy" : ""}">${PORT_ICO}
+    const po = ((hw.battery || {}).power_out || []).find(x => String(x.port) === String(q.id) && x.w > 0.05);
+    const busy = q.busy || (pd && pd.connected) || !!po;
+    const live = po ? `<div class="port-live"><svg viewBox="0 0 200 14" preserveAspectRatio="none"><path d="M0 7H200"/><path class="run" d="M0 7H200" style="animation-duration:${Math.max(0.35, 2.4 - po.w / 5).toFixed(2)}s"/></svg>
+        <small>${T(`Donne <b>${nf(po.w, 1)} W</b> à l'appareil · ${nf(po.v, 2)} V · ${nf(po.a, 2)} A${po.contract_w ? ` · ${nf(po.contract_w, 0)} W accordés au plus` : ""}`,
+          `Giving <b>${nf(po.w, 1)} W</b> to the device · ${nf(po.v, 2)} V · ${nf(po.a, 2)} A${po.contract_w ? ` · up to ${nf(po.contract_w, 0)} W granted` : ""}`)}</small></div>` : "";
+    return `<div class="port ${busy ? "busy" : ""} ${po ? "live" : ""}">${PORT_ICO}
       <b>Port ${esc(q.id)} · ${esc(q.kind)}</b><small>${esc(q.speed || "")}</small>
-      <small>${busy ? (q.devices.length ? q.devices.map(d => esc(d.name)).join(", ") : pd && pd.connected ? T("chargeur branché", "charger connected") : "appareil branché") : "libre"}</small>
-      ${pd ? portDetail(pd) : ""}</div>`;
+      <small>${busy ? (q.devices.length ? q.devices.map(d => esc(d.name)).join(", ") : pd && pd.connected ? T("chargeur branché", "charger connected") : po ? T("appareil en charge", "device charging") : "appareil branché") : "libre"}</small>
+      ${live}${pd && !po ? portDetail(pd) : ""}</div>`;
   }).join("")
     : `<p class="empty">Aucun port Thunderbolt détecté.</p>`;
   const usb = hw.usb || [];
@@ -751,6 +756,13 @@ function pluggedDevices(s) {
   walk(hw.usb || [], 0);
   for (const p of hw.ports || []) for (const d of p.devices || []) if (d.name && !out.some(x => x.name === d.name))
     out.push({ name: d.name, vendor: d.vendor, speed: d.speed, bus: "Thunderbolt", port: p.id });
+  // puissance réellement fournie par port : on la rattache à l'appareil, ou on crée « appareil en charge »
+  const pos = ((hw.battery || {}).power_out || []).filter(po => po.w > 0.05);
+  for (const po of pos) {
+    const d = out.find(x => x.port != null && String(x.port) === String(po.port)) || (out.length === 1 && pos.length === 1 ? out[0] : null);
+    if (d) d.out = po;
+    else out.push({ name: T("Appareil en charge", "Device charging"), bus: "USB-C", port: po.port, out: po, chargeOnly: true });
+  }
   return out;
 }
 const mAtoW = ma => ma != null ? nf(5 * ma / 1000, 1) + " W" : null;   // les appareils USB sont alimentés en 5 V
@@ -762,11 +774,15 @@ function renderPlugged(s) {
       <div class="plug-kv">${rows.filter(r => r[1] != null && r[1] !== "").map(([k, v]) => `<span>${k}</span><b>${esc(String(v))}</b>`).join("")}</div></div></div>`;
   const I = { usb: `<svg viewBox="0 0 24 24"><path d="M12 3v14M8 7l4-4 4 4M7 12h4M13 9h4M7 12v2a2 2 0 0 0 2 2h3M17 9v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="19" r="2"/></svg>`,
     disk: `<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h.01M11 14h6"/></svg>`,
+    bolt: `<svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M12.6 7.5l-2.4 4.2h3.6l-2.4 4.3"/></svg>`,
     bt: `<svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>`,
     scr: `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></svg>` };
   const html = []
-    .concat(devs.map(d => card(I.usb, d.name, [d.vendor, d.kind ? T(d.kind, KIND_EN[d.kind] || d.kind) : null].filter(Boolean).join(" · "), [
+    .concat(devs.map(d => card(d.out ? I.bolt : I.usb, d.name, [d.vendor, d.kind ? T(d.kind, KIND_EN[d.kind] || d.kind) : null].filter(Boolean).join(" · "), [
       [T("Branché en", "Connected via"), d.bus + (d.port ? ` · port ${d.port}` : "")],
+      [T("Le Mac lui donne", "The Mac gives it"), d.out ? `${nf(d.out.w, 1)} W (${nf(d.out.v, 2)} V · ${nf(d.out.a, 2)} A)` : null],
+      [T("Puissance accordée", "Power granted"), d.out && d.out.contract_w ? T(`${nf(d.out.contract_w, 0)} W au plus (${nf(d.out.cfg_v, 0)} V · ${nf(d.out.cfg_a, 1)} A)`, `up to ${nf(d.out.contract_w, 0)} W (${nf(d.out.cfg_v, 0)} V · ${nf(d.out.cfg_a, 1)} A)`) : null],
+      [T("Remarque", "Note"), d.chargeOnly ? T("pour voir son nom, déverrouille-le et touche « Se fier »", "to see its name, unlock it and tap “Trust”") : null],
       [T("Vitesse du lien", "Link speed"), d.speed],
       [T("Courant demandé", "Current requested"), d.ma_req != null ? `${d.ma_req} mA (≈ ${mAtoW(d.ma_req)})` : null],
       [T("Courant disponible", "Current available"), d.ma_av != null ? `${d.ma_av} mA (≈ ${mAtoW(d.ma_av)})` : null],
@@ -786,12 +802,13 @@ function renderPlugged(s) {
   // schéma Alimentation : branche « Appareils branchés »
   const pw = devs.filter(d => d.bus === "USB" || d.bus === "Thunderbolt");
   if (flow.D) {
-    const on = pw.length > 0, req = pw.reduce((t, d) => t + (d.ma_req || 0), 0);
+    const on = pw.length > 0 || devs.some(d => d.out), req = pw.reduce((t, d) => t + (d.ma_req || 0), 0);
+    const wOut = devs.reduce((t, d) => t + (d.out ? d.out.w : 0), 0);
     flow.D.g.style.display = on ? "" : "none"; flow.links.MD.style.display = on ? "" : "none";
     $("#powerflow").setAttribute("viewBox", on ? "0 0 760 330" : "0 0 760 230"); $("#powerflow").style.aspectRatio = on ? "760 / 330" : "";
-    flow.devs = on ? 1 : 0;
-    flow.D.w.txt = on ? (req ? `≈ ${mAtoW(req)}` : T(`${pw.length} appareil${pw.length > 1 ? "s" : ""}`, `${pw.length} device${pw.length > 1 ? "s" : ""}`)) : "";
-    flow.D.sub.txt = on ? pw.slice(0, 2).map(d => d.name).join(", ") + (pw.length > 2 ? "…" : "") : "";
+    flow.devs = on ? Math.max(wOut, 1) : 0;
+    flow.D.w.txt = on ? (wOut ? fmtW(wOut) : req ? `≈ ${mAtoW(req)}` : T(`${pw.length} appareil${pw.length > 1 ? "s" : ""}`, `${pw.length} device${pw.length > 1 ? "s" : ""}`)) : "";
+    flow.D.sub.txt = on ? devs.filter(d => d.out || d.bus !== "Bluetooth").slice(0, 2).map(d => d.name + (d.port != null ? ` · port ${d.port}` : "")).join(", ") : "";
     flow.links.MD.classList.toggle("on", on);
   }
   // schéma Stockage : disques externes
