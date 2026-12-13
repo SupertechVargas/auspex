@@ -195,6 +195,35 @@ def read_ports() -> dict:
     return {"ports": ports, "usb": usb}
 
 
+IPHONE_BIN: str | None = None     # bin/iphoneinfo, fixé par le serveur après contrôle d'empreinte
+_iphone = {"data": None, "ts": 0.0, "busy": False, "sig": None}
+
+
+def _read_iphone():
+    try:
+        out = subprocess.run([IPHONE_BIN], capture_output=True, text=True, timeout=20).stdout
+        d = json.loads(out or "{}")
+        _iphone["data"] = (d.get("devices") or [None])[0]
+    except Exception:  # noqa: BLE001
+        _iphone["data"] = None
+    _iphone["ts"], _iphone["busy"] = time.time(), False
+
+
+def iphone_poll(active_ports: list[dict]) -> dict | None:
+    """iPhone/iPad branché : relu à chaque changement de port, puis toutes les 60 s (3 s de lecture, en tâche de fond)."""
+    if not IPHONE_BIN:
+        return None
+    on = [p["port"] for p in active_ports if p.get("active")]
+    if not on:
+        _iphone.update(data=None, sig=None)
+        return None
+    sig = tuple(on)
+    if not _iphone["busy"] and (sig != _iphone["sig"] or time.time() - _iphone["ts"] > 60):
+        _iphone.update(busy=True, sig=sig)
+        threading.Thread(target=_read_iphone, daemon=True).start()
+    return _iphone["data"]
+
+
 class HwReader(threading.Thread):
     def __init__(self, state, every=3.0):
         super().__init__(daemon=True)
@@ -209,7 +238,7 @@ class HwReader(threading.Thread):
                 cur, active = _plug_signature()
                 if cur != sig or time.time() - t_ports > 30:
                     ports, sig, t_ports = read_ports(), cur, time.time()
-                hw = {"battery": read_battery(), "ts": time.time(), "usbc": active}
+                hw = {"battery": read_battery(), "ts": time.time(), "usbc": active, "iphone": iphone_poll(active)}
                 hw.update(ports)
                 self.state.set(hw=hw)
             except Exception as e:  # noqa: BLE001

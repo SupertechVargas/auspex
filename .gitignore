@@ -16,3 +16,4 @@ settings.json
 captures/
 dist/
 src/bin/ssdsmart
+src/bin/iphoneinfo

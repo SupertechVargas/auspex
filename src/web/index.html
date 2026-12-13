@@ -219,10 +219,22 @@
       </details>
 
       <div class="panel" id="fmap-panel" hidden>
-        <div class="panel-head"><h2>Où va la place dans tes dossiers</h2><span class="hint" style="margin:0">d'après la dernière analyse · clique sur un dossier pour l'ouvrir</span></div>
+        <div class="panel-head"><h2>Où va la place dans tes dossiers</h2>
+          <div class="seg small" id="fm-mode"><button data-m="list" class="on">Liste</button><button data-m="sun">Anneau</button></div></div>
+        <p class="hint" style="margin-top:0">D'après la dernière analyse. Clique sur un dossier pour l'ouvrir.</p>
         <div id="fmap"></div>
         <div id="fmap-drill" hidden></div>
+        <div id="sun-wrap" class="sun-wrap" hidden>
+          <svg id="sun" viewBox="0 0 320 320" role="img" aria-label="Carte du stockage en anneau"></svg>
+          <div id="sun-legend" class="sun-legend"></div>
+        </div>
         <p class="hint">Les dossiers protégés par macOS (Mail, Messages, Photos, données des applis en bac à sable) ne sont pas comptés : les lire ferait apparaître des demandes d'autorisation.</p>
+      </div>
+
+      <div class="panel" id="icl-panel" hidden>
+        <div class="panel-head"><h2>iCloud : ce qui est gardé sur ce Mac</h2><span class="hint" id="icl-head" style="margin:0"></span></div>
+        <div id="icl"></div>
+        <p class="hint">« Libérer » enlève la copie gardée sur le Mac. Le fichier reste dans iCloud et revient tout seul quand tu l'ouvres (il faut Internet). Les fichiers pas encore envoyés dans iCloud ne sont jamais touchés.</p>
       </div>
 
       <div id="cats"></div>
@@ -289,6 +301,12 @@
         <div class="kv" style="margin-top:12px"><span>Échangé depuis le démarrage du Mac</span><b id="na-total">—</b></div>
         <div class="kv"><span>Adresse du Mac sur ton réseau</span><b id="na-ip">—</b></div>
         <div class="kv"><span>Serveurs DNS (annuaire des sites)</span><b id="na-dns">—</b></div>
+      </div>
+      <div class="panel" id="conn-panel">
+        <div class="panel-head"><h2>À qui parlent tes applis</h2>
+          <button class="ghost small" id="conn-refresh">Actualiser</button></div>
+        <p class="hint">Connexions ouvertes en ce moment, appli par appli : le serveur contacté (son nom quand il en donne un) et ce que c'est. Clique sur une appli pour voir le détail.</p>
+        <div id="conn"><p class="empty">Lecture…</p></div>
       </div>
       <div class="hw-grid">
         <div class="panel">
@@ -464,6 +482,12 @@
         </div>
       </div>
       <div class="panel"><h2>Détail</h2><div id="ck-list"><p class="empty">Lance un bilan pour voir chaque point.</p></div></div>
+      <div class="panel" id="prot-panel">
+        <div class="panel-head"><h2>Protection contre les logiciels malveillants</h2>
+          <button class="ghost small" id="prot-refresh">Revérifier</button></div>
+        <div id="prot"><p class="empty">Vérification…</p></div>
+        <p class="hint">Contrôle léger, sans rien envoyer sur Internet : la protection intégrée de macOS (XProtect), la signature de chaque programme lancé automatiquement, et les extensions de tes navigateurs. Ce n'est pas un antivirus complet.</p>
+      </div>
       <div class="panel"><h2>Ce qu'Auspex a fait (30 jours)</h2><div id="ck-actions"><p class="empty">Aucune action enregistrée.</p></div></div>
     </section>
 
@@ -491,7 +515,7 @@
           <div class="set-row"><span>Serveur testé pour Internet</span><div class="seg" data-srv="internet_host"><button data-v="1.1.1.1">Cloudflare</button><button data-v="8.8.8.8">Google</button><button data-v="9.9.9.9">Quad9</button></div></div>
           <div class="set-row"><span>Garder l'historique<small>Environ 0,5 Mo par jour.</small></span><div class="seg" data-srv="history_days"><button data-v="7">7 j</button><button data-v="30">30 j</button><button data-v="90">90 j</button></div></div>
           <div class="set-row"><span>Journal CSV seconde par seconde<small>Environ 13 Mo par jour. Utile pour un tableur, inutile sinon.</small></span><div class="seg" data-srv="log_days"><button data-v="0">Aucun</button><button data-v="7">7 j</button><button data-v="14">14 j</button><button data-v="30">30 j</button></div></div>
-          <div class="set-row"><span>Bilan de santé automatique<small>Prévient si la note baisse de 10 points ou plus.</small></span><div class="seg" data-srv="auto_checkup_days"><button data-v="0">Jamais</button><button data-v="7">7 j</button><button data-v="14">14 j</button><button data-v="30">30 j</button></div></div>
+          <div class="set-row"><span>Bilan et rappel d'entretien<small>Lance le bilan tout seul et t'envoie une notification avec la note et le geste le plus utile. Prévient aussi si la note baisse de 10 points.</small></span><div class="seg" data-srv="auto_checkup_days"><button data-v="0">Jamais</button><button data-v="7">7 j</button><button data-v="14">14 j</button><button data-v="30">30 j</button></div></div>
         </div>
 
         <div class="panel set">
@@ -545,8 +569,25 @@
           <div class="row-btns" style="margin:0">
             <button class="ghost small" id="startup-refresh">Actualiser</button>
             <button class="ghost small" data-settings="loginitems">Réglages Ouverture</button></div></div>
-        <p class="hint">Programmes que macOS lance tout seul (à l'ouverture de session, à heure fixe…). Lecture seule : pour en couper un, utilise Réglages Système → Général → Ouverture et éléments en arrière-plan.</p>
+        <p class="hint">Programmes que macOS lance tout seul (à l'ouverture de session, à heure fixe…). Ceux qui t'appartiennent peuvent être désactivés ici (Touch ID), et réactivés à tout moment. Les autres se gèrent dans Réglages Système → Général → Ouverture et éléments en arrière-plan.</p>
         <div id="startup"><p class="empty">Chargement…</p></div>
+      </div>
+
+      <div class="panel" id="upd-panel">
+        <div class="panel-head"><h2>Mises à jour des applis</h2>
+          <div class="row-btns" style="margin:0">
+            <button class="ghost small" id="upd-refresh">Vérifier maintenant</button>
+            <button class="ghost small" data-open="appstore">Ouvrir l'App Store</button></div></div>
+        <p class="hint">Auspex lit la dernière version publiée par l'éditeur de chaque appli et la compare à la tienne. « Mettre à jour » ouvre l'appli : c'est elle qui télécharge et installe, comme d'habitude.</p>
+        <div id="upd"><p class="empty">Vérification…</p></div>
+      </div>
+
+      <div class="panel" id="left-panel">
+        <div class="panel-head"><h2>Restes d'applis déjà supprimées</h2>
+          <button class="ghost small" id="left-refresh">Chercher à nouveau</button></div>
+        <p class="hint">Des dossiers laissés dans ta bibliothèque par des applis qui ne sont plus sur ce Mac. Rien n'est coché d'office, et tout part à la Corbeille : tu peux le remettre tant qu'elle n'est pas vidée.</p>
+        <div id="left"><p class="empty">Recherche…</p></div>
+        <div class="row-btns"><button class="primary" id="left-trash" disabled>Mettre à la Corbeille</button></div>
       </div>
 
       <details class="panel honest">

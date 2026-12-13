@@ -446,11 +446,20 @@ def trash_paths(paths: list[Path]) -> list[bool]:
 
 
 def empty_trash() -> tuple[bool, str]:
-    try:
-        out = subprocess.run(["/usr/bin/osascript", "-e", 'tell application "Finder" to empty trash'],
-                             capture_output=True, text=True, timeout=300)
-    except subprocess.TimeoutExpired:
-        return False, "Le Finder met trop de temps à vider la Corbeille."
+    # La 1re fois, macOS demande « Auspex veut contrôler le Finder » : osascript peut rendre la main avant
+    # ta réponse. On attend donc ta réponse (jusqu'à 2 min) en réessayant toutes les 3 s.
+    deadline = time.time() + 120
+    while True:
+        try:
+            out = subprocess.run(["/usr/bin/osascript", "-e", 'tell application "Finder" to empty trash'],
+                                 capture_output=True, text=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            return False, "Le Finder met trop de temps à vider la Corbeille."
+        err = out.stderr
+        waiting = out.returncode != 0 and ("-1743" in err or "-1712" in err or "-600" in err)
+        if not waiting or time.time() > deadline:
+            break
+        time.sleep(3)
     if out.returncode != 0:
         err = out.stderr.strip()
         if "-1743" in err or "autoris" in err.lower() or "not allowed" in err.lower():

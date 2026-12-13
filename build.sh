@@ -10,6 +10,7 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 swiftc -O -target arm64-apple-macos13.0 -o "$TMP/Auspex" app/main.swift
 # Lecteur SMART du SSD (interface NVMe d'Apple, sans droits administrateur)
 clang -O2 -o src/bin/ssdsmart src/tools/ssdsmart.c -framework IOKit -framework CoreFoundation
+clang -O2 -o src/bin/iphoneinfo src/tools/iphoneinfo.c -framework CoreFoundation
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Auspex"
 cp "$TMP/Auspex" "$APP/Contents/MacOS/Auspex"

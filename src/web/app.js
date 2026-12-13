@@ -110,6 +110,8 @@ const SENSITIVE = {
   "/api/boost": "fermer des applis et libérer de la mémoire", "/api/lowpower": "changer le mode Économie d'énergie",
   "/api/settings": "modifier les réglages d'Auspex",
   "/api/startup/toggle": "changer ce qui démarre tout seul", "/api/tabs/close": "fermer un onglet",
+  "/api/history/export": "exporter ton historique", "/api/shutdown": "arrêter Auspex",
+  "/api/leftovers/trash": "mettre des restes d'applis à la Corbeille", "/api/icloud/evict": "libérer de la place iCloud sur le Mac",
 };
 async function post(path, body = {}) {
   const auth = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.auspexAuth;
@@ -398,10 +400,14 @@ function renderPower(s) {
     const live = po ? `<div class="port-live"><svg viewBox="0 0 200 14" preserveAspectRatio="none"><path d="M0 7H200"/><path class="run" d="M0 7H200" style="animation-duration:${Math.max(0.35, 2.4 - po.w / 5).toFixed(2)}s"/></svg>
         <small>${T(`Donne <b>${nf(po.w, 1)} W</b> à l'appareil · ${nf(po.v, 2)} V · ${nf(po.a, 2)} A${po.contract_w ? ` · ${nf(po.contract_w, 0)} W accordés au plus` : ""}`,
           `Giving <b>${nf(po.w, 1)} W</b> to the device · ${nf(po.v, 2)} V · ${nf(po.a, 2)} A${po.contract_w ? ` · up to ${nf(po.contract_w, 0)} W granted` : ""}`)}</small></div>` : "";
+    const pn = portNames()[q.id];
+    const ask = busy && !pn ? `<div class="port-ask"><small>${T("Ce port est celui :", "This port is the one:")}</small>
+        <button class="ghost small" data-pname="${esc(q.id)}" data-v="back">${T("du fond (vers l'écran)", "at the back (near the screen)")}</button>
+        <button class="ghost small" data-pname="${esc(q.id)}" data-v="front">${T("de devant", "at the front")}</button></div>` : "";
     return `<div class="port ${busy ? "busy" : ""} ${po ? "live" : ""}">${PORT_ICO}
-      <b>Port ${esc(q.id)} · ${esc(q.kind)}</b><small>${esc(q.speed || "")}</small>
+      <b>${esc(portLabel(q.id))} · ${esc(q.kind)}</b><small>${esc(q.speed || "")}</small>
       <small>${busy ? (q.devices.length ? q.devices.map(d => esc(d.name)).join(", ") : pd && pd.connected ? T("chargeur branché", "charger connected") : po ? T("appareil en charge", "device charging") : "appareil branché") : "libre"}</small>
-      ${live}${pd && !po ? portDetail(pd) : ""}</div>`;
+      ${live}${pd && !po ? portDetail(pd) : ""}${ask}</div>`;
   }).join("")
     : `<p class="empty">Aucun port Thunderbolt détecté.</p>`;
   const usb = hw.usb || [];
@@ -420,8 +426,8 @@ function renderPower(s) {
   if (portKnown && hw.usbc) for (const [n, on] of act) {
     if (portKnown.get(n) === on) continue;
     const d = pluggedDevices(s).find(x => String(x.port) === String(n));
-    toast(on ? T(`Branché sur le <b>port ${n}</b> : ${esc(d ? d.name : "appareil")}`, `Plugged into <b>port ${n}</b>: ${esc(d ? d.name : "device")}`)
-             : T(`Débranché du port ${n}`, `Unplugged from port ${n}`));
+    toast(on ? T(`Branché sur le <b>${esc(portLabel(n))}</b> : ${esc(d ? d.name : "appareil")}`, `Plugged into <b>${esc(portLabel(n))}</b>: ${esc(d ? d.name : "device")}`)
+             : T(`Débranché du ${esc(portLabel(n))}`, `Unplugged from ${esc(portLabel(n))}`));
   }
   if (hw.usbc) portKnown = act;
 }
@@ -779,6 +785,15 @@ function pluggedDevices(s) {
     if (d) d.out = po;
     else out.push({ name: T("Appareil en charge", "Device charging"), bus: "USB-C", port: po.port, out: po, chargeOnly: true });
   }
+  // iPhone / iPad reconnu (lu par bin/iphoneinfo) : son nom et sa batterie remplacent « Appareil en charge »
+  const ip = hw.iphone;
+  if (ip) {
+    const d = out.find(x => x.chargeOnly) || out.find(x => x.out);
+    if (d) {
+      d.phone = ip;
+      if (ip.state === "ok") { d.name = ip.name || ip.product || d.name; d.chargeOnly = false; }
+    }
+  }
   return out;
 }
 // le port où est branché le chargeur du Mac n'est pas un « appareil »
@@ -797,10 +812,17 @@ function renderPlugged(s) {
     scr: `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></svg>` };
   const html = []
     .concat(devs.map(d => card(d.out ? I.bolt : I.usb, d.name, [d.vendor, d.kind ? T(d.kind, KIND_EN[d.kind] || d.kind) : null].filter(Boolean).join(" · "), [
-      [T("Branché en", "Connected via"), d.bus + (d.port ? ` · port ${d.port}` : "")],
+      [T("Branché en", "Connected via"), d.bus + (d.port ? ` · ${portLabel(d.port).toLowerCase()}` : "")],
       [T("Le Mac lui donne", "The Mac gives it"), d.out ? (d.out.w > 0.05 ? `${nf(d.out.w, 1)} W (${nf(d.out.v, 2)} V · ${nf(d.out.a, 2)} A)` : T("rien pour l'instant (charge finie ou en pause)", "nothing right now (charged or paused)")) : null],
       [T("Puissance accordée", "Power granted"), d.out && d.out.contract_w ? T(`${nf(d.out.contract_w, 0)} W au plus (${nf(d.out.cfg_v, 0)} V · ${nf(d.out.cfg_a, 1)} A)`, `up to ${nf(d.out.contract_w, 0)} W (${nf(d.out.cfg_v, 0)} V · ${nf(d.out.cfg_a, 1)} A)`) : null],
-      [T("Remarque", "Note"), d.chargeOnly ? T("pour voir son nom, déverrouille-le et touche « Se fier »", "to see its name, unlock it and tap “Trust”") : null],
+      [T("Modèle", "Model"), d.phone && d.phone.product ? phoneModel(d.phone.product) + (d.phone.ios ? ` · iOS ${d.phone.ios}` : "") : null],
+      [T("Sa batterie", "Its battery"), d.phone && d.phone.level != null ? `${d.phone.level} %` + (d.phone.charging ? T(" · en charge", " · charging") : d.phone.full ? T(" · pleine", " · full") : "") : null],
+      [T("Santé de sa batterie", "Its battery health"), d.phone && d.phone.raw_max_mah && d.phone.design_mah ? T(`${nf(100 * d.phone.raw_max_mah / d.phone.design_mah, 1)} % (${d.phone.raw_max_mah} mAh sur ${d.phone.design_mah} d'origine)`, `${nf(100 * d.phone.raw_max_mah / d.phone.design_mah, 1)} % (${d.phone.raw_max_mah} of ${d.phone.design_mah} mAh)`) : null],
+      [T("Cycles de charge", "Charge cycles"), d.phone && d.phone.cycles != null ? nf(d.phone.cycles) : null],
+      [T("Température", "Temperature"), d.phone && d.phone.temp_centi != null ? `${nf(d.phone.temp_centi / 100, 1)} °C` : null],
+      [T("Remarque", "Note"), d.phone && d.phone.state === "untrusted" ? T("touche « Se fier » sur le téléphone pour voir son nom et sa batterie", "tap “Trust” on the phone to see its name and battery")
+        : d.phone && d.phone.state === "locked" ? T("déverrouille le téléphone pour voir son nom et sa batterie", "unlock the phone to see its name and battery")
+        : d.chargeOnly ? T("pour voir son nom, déverrouille-le et touche « Se fier »", "to see its name, unlock it and tap “Trust”") : null],
       [T("Vitesse du lien", "Link speed"), d.speed],
       [T("Courant demandé", "Current requested"), d.ma_req != null ? `${d.ma_req} mA (≈ ${mAtoW(d.ma_req)})` : null],
       [T("Courant disponible", "Current available"), d.ma_av != null ? `${d.ma_av} mA (≈ ${mAtoW(d.ma_av)})` : null],
@@ -826,7 +848,7 @@ function renderPlugged(s) {
     $("#powerflow").setAttribute("viewBox", on ? "0 0 760 330" : "0 0 760 230"); $("#powerflow").style.aspectRatio = on ? "760 / 330" : "";
     flow.devs = on ? Math.max(wOut, 1) : 0;
     flow.D.w.txt = on ? (wOut ? fmtW(wOut) : req ? `≈ ${mAtoW(req)}` : T(`${pw.length} appareil${pw.length > 1 ? "s" : ""}`, `${pw.length} device${pw.length > 1 ? "s" : ""}`)) : "";
-    flow.D.sub.txt = on ? devs.filter(d => d.out || d.bus !== "Bluetooth").slice(0, 2).map(d => d.name + (d.port != null ? ` · port ${d.port}` : "")).join(", ") : "";
+    flow.D.sub.txt = on ? devs.filter(d => d.out || d.bus !== "Bluetooth").slice(0, 2).map(d => d.name + (d.port != null ? ` · ${portLabel(d.port).toLowerCase()}` : "")).join(", ") : "";
     flow.links.MD.classList.toggle("on", on);
   }
   // schéma Stockage : disques externes
@@ -985,12 +1007,12 @@ function show(v) {
   $("#selbar").hidden = !(v === "storage" && sel.size);
   if (typeof kick === "function") kick();
   if (v === "memory") { loadApps(); loadVm(); loadAppMem(); }
-  if (v === "network") loadNetApps();
-  if (v === "tools") { loadStartup(); loadUnApps(); }
+  if (v === "network") { loadNetApps(); loadConn(); }
+  if (v === "tools") { loadStartup(); loadUnApps(); loadUpdates(); loadLeftovers(); }
   if (v === "history") loadHistory();
   if (v === "diag") loadDiag();
-  if (v === "checkup") loadCheckup();
-  if (v === "storage") loadDupes();
+  if (v === "checkup") { loadCheckup(); loadProtection(); }
+  if (v === "storage") { loadDupes(); loadICloud(); }
   if (v === "settings") loadSettings();
   if (v === "overview" && last) Auspex.update(last);
 }
@@ -1716,7 +1738,8 @@ async function loadCheckup() {
     $("#ck-list").innerHTML = r.checks.map(c => `<div class="ck-row"><i class="dot ${c.status === "ok" ? "" : c.status}"></i>
       <b>${esc(c.area)}<small>${esc(c.title)}</small></b>
       <span class="val">${esc(c.value || "—")}<small>${esc(c.advice)}</small></span>
-      <span class="lost">${c.lost ? "−" + c.lost : "✓"}</span></div>`).join("");
+      <span class="lost">${c.lost ? "−" + c.lost : "✓"}</span>
+      ${c.status !== "ok" && CK_OPEN[c.title] ? `<button class="ghost small ck-open" data-open="${CK_OPEN[c.title][0]}">${CK_OPEN[c.title][1]}</button>` : ""}</div>`).join("");
   } else if (r && r.error) { $("#ck-list").innerHTML = `<p class="empty">Le bilan a échoué : ${esc(r.error)}</p>`; }
   else ckRing(0, C.line, "—", "");
   loadActions();
@@ -2201,6 +2224,13 @@ async function openFolder(path, push = true) {
     else { box.hidden = true; $("#fmap").hidden = false; }
   });
 }
+$("#fm-mode").addEventListener("click", e => {
+  const b = e.target.closest("[data-m]"); if (!b) return;
+  $$("#fm-mode button").forEach(x => x.classList.toggle("on", x === b));
+  const sun = b.dataset.m === "sun";
+  $("#sun-wrap").hidden = !sun; $("#fmap").hidden = sun; if (sun) $("#fmap-drill").hidden = true;
+  if (sun) { sunStack = []; sunRoot(); }
+});
 $("#fmap").addEventListener("click", e => {
   const row = e.target.closest("[data-fpath]");
   if (row) { fmStack = []; openFolder(row.dataset.fpath); }
@@ -2224,4 +2254,200 @@ async function loadSleep() {
         <div><span>${T("Réveils discrets", "Quiet wake-ups")}</span><b>${rep.dark}</b><small>${T(`en ${rep.days} jours`, `in ${rep.days} days`)}</small></div></div>`
       + ss.slice().reverse().map(x => `<div class="ev"><i class="dot ${x.lost >= 5 ? "warn" : "ok"}"></i><span>${esc(fdt(x.start))}<small>${T(`${nf(x.hours, 1)} h de veille · ${x.dark} réveils discrets`, `${nf(x.hours, 1)} h asleep · ${x.dark} quiet wake-ups`)}</small></span><time>${x.lost > 0 ? "−" : ""}${x.lost} %</time></div>`).join("")
     : `<p class="empty">${T("Aucune veille d'au moins une heure sur batterie ces 7 derniers jours.", "No sleep of an hour or more on battery in the last 7 days.")}</p>`;
+}
+
+
+// ================================================================ ajouts du 13/12 : entretien complet
+var CK_OPEN = { "Protections de macOS": ["firewall", T("Ouvrir le coupe-feu", "Open firewall")],
+                "Time Machine": ["timemachine", T("Ouvrir Time Machine", "Open Time Machine")] };
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-open]");
+  if (b) post("/api/open-settings", { pane: b.dataset.open }).catch(() => {});
+});
+
+// ---- nom réel des ports (choisi une fois, gardé sur ce Mac)
+function portNames() { try { return JSON.parse(localStorage.getItem("auspex.portNames") || "{}"); } catch (e) { return {}; } }
+function portLabel(id) {
+  const v = portNames()[id];
+  return v === "back" ? T("Port du fond", "Back port") : v === "front" ? T("Port de devant", "Front port") : T(`Port ${id}`, `Port ${id}`);
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-pname]"); if (!b) return;
+  const n = portNames(); n[b.dataset.pname] = b.dataset.v;
+  // deux ports seulement : l'autre est forcément l'opposé
+  const other = b.dataset.pname === "1" ? "2" : b.dataset.pname === "2" ? "1" : null;
+  if (other && !n[other]) n[other] = b.dataset.v === "back" ? "front" : "back";
+  localStorage.setItem("auspex.portNames", JSON.stringify(n));
+  toast(T("C'est noté : les ports portent maintenant leur vrai nom.", "Saved: ports now show their real names."), "ok");
+  if (last) renderPower(last);
+});
+var PHONES = { "iPhone16,2": "iPhone 15 Pro Max", "iPhone16,1": "iPhone 15 Pro", "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus",
+  "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max", "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus",
+  "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max", "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus" };
+function phoneModel(p) { return PHONES[p] || p; }
+
+// ---- A. mises à jour des applis
+async function loadUpdates(force) {
+  if (!force && $("#upd").dataset.ts && Date.now() - +$("#upd").dataset.ts < 600000) return;
+  $("#upd").innerHTML = `<p class="empty">${T("Vérification auprès des éditeurs…", "Checking with publishers…")}</p>`;
+  let r; try { r = await getJSON("/api/updates" + (force ? "?force=1" : "")); } catch (e) { $("#upd").innerHTML = `<p class="empty">${T("Vérification impossible.", "Check failed.")}</p>`; return; }
+  $("#upd").dataset.ts = Date.now();
+  const SRC = { appstore: T("par l'App Store", "via the App Store"), self: T("se met à jour toute seule", "updates itself"),
+                unreachable: T("site de l'éditeur injoignable", "publisher unreachable") };
+  const ups = r.apps.filter(a => a.update), rest = r.apps.filter(a => !a.update);
+  $("#upd").innerHTML = (ups.length ? ups.map(a => `<div class="upd-row up"><b>${esc(a.name)}</b>
+      <span>${esc(a.installed)} → <b>${esc(a.latest)}</b></span><button class="primary small" data-upd="${esc(a.bid)}">${T("Mettre à jour", "Update")}</button></div>`).join("")
+      : `<p class="ok-line">${T("Tout est à jour parmi les applis que l'on peut vérifier.", "Everything checkable is up to date.")}</p>`)
+    + `<details class="upd-more"><summary>${T(`Les ${rest.length} autres applis`, `The ${rest.length} other apps`)}</summary>`
+    + rest.map(a => `<div class="upd-row"><span>${esc(a.name)}</span><span>${esc(a.installed || "—")}</span>
+        <small>${a.source === "sparkle" ? T("à jour", "up to date") : SRC[a.source] || ""}</small></div>`).join("") + `</details>`;
+  $$("[data-upd]", $("#upd")).forEach(b => b.addEventListener("click", async () => {
+    const x = await post("/api/updates/open", { bid: b.dataset.upd }).catch(() => null);
+    toast(x && x.ok ? T("Appli ouverte : accepte sa mise à jour (souvent menu de l'appli → Rechercher les mises à jour).", "App opened: accept its update (often app menu → Check for Updates).")
+                    : T("Impossible d'ouvrir l'appli.", "Could not open the app."), x && x.ok ? "ok" : "err", 8000);
+  }));
+}
+$("#upd-refresh").addEventListener("click", () => loadUpdates(true));
+
+// ---- B. restes d'applis supprimées
+var leftSel = new Set(), leftData = null;
+async function loadLeftovers(force) {
+  if (!force && leftData) return;
+  $("#left").innerHTML = `<p class="empty">${T("Recherche…", "Searching…")}</p>`;
+  try { leftData = await getJSON("/api/leftovers"); } catch (e) { $("#left").innerHTML = `<p class="empty">${T("Recherche impossible.", "Search failed.")}</p>`; return; }
+  leftSel.clear(); renderLeftovers();
+}
+function renderLeftovers() {
+  const g = leftData.groups;
+  $("#left").innerHTML = g.length ? g.map((x, k) => `<details class="left-g"><summary>
+      <label><input type="checkbox" data-lg="${k}"> <b>${esc(x.name)}</b> <small>${esc(x.bid)}</small></label>
+      <span>${fmtBytes(x.size)}</span></summary>
+      ${x.items.map(i => `<div class="left-i"><label><input type="checkbox" data-li="${esc(i.id)}"> ${esc(i.where)}</label><small>${esc(i.path)}</small><span>${fmtBytes(i.size)}</span></div>`).join("")}
+    </details>`).join("") + `<p class="hint">${T(`${g.length} appli${g.length > 1 ? "s" : ""} disparue${g.length > 1 ? "s" : ""}, ${fmtBytes(leftData.total)} au total.`, `${g.length} removed app${g.length > 1 ? "s" : ""}, ${fmtBytes(leftData.total)} in all.`)}</p>`
+    : `<p class="ok-line">${T("Aucun reste trouvé : ta bibliothèque est propre.", "No leftovers found: your library is clean.")}</p>`;
+  const sync = () => {
+    $("#left-trash").disabled = !leftSel.size;
+    const size = g.flatMap(x => x.items).filter(i => leftSel.has(i.id)).reduce((t, i) => t + i.size, 0);
+    $("#left-trash").txt = leftSel.size ? T(`Mettre à la Corbeille (${fmtBytes(size)})`, `Move to Trash (${fmtBytes(size)})`) : T("Mettre à la Corbeille", "Move to Trash");
+  };
+  $$("[data-lg]", $("#left")).forEach(cb => cb.addEventListener("change", () => {
+    for (const i of g[+cb.dataset.lg].items) { cb.checked ? leftSel.add(i.id) : leftSel.delete(i.id); const c = $(`[data-li="${i.id}"]`); if (c) c.checked = cb.checked; }
+    sync();
+  }));
+  $$("[data-li]", $("#left")).forEach(cb => cb.addEventListener("change", () => { cb.checked ? leftSel.add(cb.dataset.li) : leftSel.delete(cb.dataset.li); sync(); }));
+  sync();
+}
+$("#left-refresh").addEventListener("click", () => loadLeftovers(true));
+$("#left-trash").addEventListener("click", async () => {
+  const items = leftData.groups.flatMap(x => x.items).filter(i => leftSel.has(i.id));
+  const ok = await modal(T(`Mettre ${items.length} élément${items.length > 1 ? "s" : ""} à la Corbeille ?`, `Move ${items.length} item${items.length > 1 ? "s" : ""} to the Trash?`),
+    `<ul>${items.slice(0, 15).map(i => `<li>${esc(i.path)} · ${fmtBytes(i.size)}</li>`).join("")}${items.length > 15 ? `<li>…</li>` : ""}</ul>
+     <p>${T("Tu peux tout remettre depuis la Corbeille tant qu'elle n'est pas vidée.", "You can put everything back from the Trash until it is emptied.")}</p>`,
+    [{ label: T("Annuler", "Cancel"), value: false }, { label: T("Mettre à la Corbeille", "Move to Trash"), value: true, cls: "primary" }]);
+  if (!ok) return;
+  let r; try { r = await post("/api/leftovers/trash", { ids: [...leftSel] }); } catch (e) { return; }
+  toast(r.ok ? T(`${r.done.length} élément(s) mis à la Corbeille.`, `${r.done.length} item(s) moved to the Trash.`) : T("Rien n'a pu être déplacé.", "Nothing could be moved."), r.ok ? "ok" : "err");
+  loadLeftovers(true);
+});
+
+// ---- D. protection
+async function loadProtection(force) {
+  let r; try { r = await getJSON("/api/protection" + (force ? "?force=1" : "")); } catch (e) { $("#prot").innerHTML = `<p class="empty">${T("Vérification impossible.", "Check failed.")}</p>`; return; }
+  const xp = r.xprotect || {};
+  const days = xp.updated ? Math.floor((Date.now() / 1000 - xp.updated) / 86400) : null;
+  const SIGN = { ok: T("signé", "signed"), unsigned: T("NON signé", "NOT signed"), invalid: T("signature invalide", "invalid signature"),
+                 adhoc: T("signé sans éditeur", "signed, no publisher"), missing: T("programme absent (reste d'une appli supprimée)", "program missing (leftover)") };
+  const bad = r.launch.filter(i => i.level !== "ok");
+  $("#prot").innerHTML = `
+    <div class="kpis3">
+      <div><span>${T("Protection intégrée (XProtect)", "Built-in protection (XProtect)")}</span><b>${xp.version ? "v" + esc(xp.version) : "—"}</b>
+        <small>${days == null ? "" : days <= 30 ? T(`mise à jour il y a ${days} j`, `updated ${days} d ago`) : T(`pas mise à jour depuis ${days} j`, `not updated for ${days} d`)}</small></div>
+      <div><span>${T("Lancés automatiquement", "Launched automatically")}</span><b>${r.launch.length}</b>
+        <small>${r.n_bad ? T(`${r.n_bad} suspect${r.n_bad > 1 ? "s" : ""}`, `${r.n_bad} suspicious`) : r.n_warn ? T(`${r.n_warn} à vérifier`, `${r.n_warn} to check`) : T("tous signés par leur éditeur", "all signed by their publisher")}</small></div>
+      <div><span>${T("Extensions de navigateur", "Browser extensions")}</span><b>${r.extensions.length}</b>
+        <small>${r.extensions.length ? esc(r.extensions.slice(0, 3).map(x => x.name).join(", ")) + (r.extensions.length > 3 ? "…" : "") : T("aucune", "none")}</small></div>
+    </div>
+    ${bad.map(i => `<div class="prot-row ${i.level}"><i class="dot ${i.level === "bad" ? "bad" : "warn"}"></i>
+      <span><b>${esc(i.label)}</b><small>${esc(i.program)}</small></span>
+      <span>${esc(SIGN[i.sign.state] || i.sign.state)}${i.odd_place ? T(" · rangé dans un endroit caché", " · stored in a hidden place") : ""}</span></div>`).join("")}
+    <details class="upd-more"><summary>${T("Tout voir", "Show all")}</summary>
+      ${r.launch.map(i => `<div class="upd-row"><span>${esc(i.label)}</span><span>${esc(i.sign.by || SIGN[i.sign.state] || "")}</span><small>${esc(i.scope)}</small></div>`).join("")}
+      ${r.extensions.map(x => `<div class="upd-row"><span>${esc(x.name)}</span><span>${esc(x.browser)}</span><small>${x.perms != null ? T(`${x.perms} autorisation(s)`, `${x.perms} permission(s)`) : ""}</small></div>`).join("")}
+    </details>`;
+}
+$("#prot-refresh").addEventListener("click", () => loadProtection(true));
+
+// ---- F. connexions par appli
+async function loadConn() {
+  let r; try { r = await getJSON("/api/connections"); } catch (e) { $("#conn").innerHTML = `<p class="empty">${T("Lecture impossible.", "Could not read.")}</p>`; return; }
+  $("#conn").innerHTML = r.apps.length ? r.apps.map(a => `<details class="conn-app"><summary><b>${esc(a.name)}</b><span>${T(`${a.n} connexion${a.n > 1 ? "s" : ""}`, `${a.n} connection${a.n > 1 ? "s" : ""}`)}</span></summary>
+      ${a.remotes.map(x => `<div class="conn-r"><span>${esc(x.host || x.ip)}</span><small>${esc(x.what || (x.port ? "port " + x.port : ""))}</small><span>${x.n > 1 ? "×" + x.n : ""}</span></div>`).join("")}
+      ${a.more ? `<p class="hint">${T(`et ${a.more} autres`, `and ${a.more} more`)}</p>` : ""}</details>`).join("")
+    : `<p class="empty">${T("Aucune connexion ouverte en ce moment.", "No open connection right now.")}</p>`;
+}
+$("#conn-refresh").addEventListener("click", loadConn);
+
+// ---- G. iCloud gardé sur le Mac
+async function loadICloud() {
+  let r; try { r = await getJSON("/api/icloud"); } catch (e) { return; }
+  $("#icl-panel").hidden = !r.available;
+  if (!r.available) return;
+  $("#icl-head").txt = T(`${fmtBytes(r.local_total)} gardés sur ce Mac`, `${fmtBytes(r.local_total)} kept on this Mac`);
+  r.rows = r.rows.filter(x => x.local >= 1024);
+  const max = Math.max(1, ...r.rows.map(x => x.local));
+  $("#icl").innerHTML = r.rows.length ? r.rows.slice(0, 15).map((x, k) => `<div class="fmap-row"><span>${esc(x.label)}<small>${T(`${x.n_local} fichier(s) sur le Mac · ${x.n_cloud} seulement dans iCloud`, `${x.n_local} file(s) on the Mac · ${x.n_cloud} only in iCloud`)}</small></span>
+      <div class="bar"><i style="width:${100 * x.local / max}%"></i></div><b>${fmtBytes(x.local)} ${x.local > 1024 * 1024 ? `<button class="linkbtn" data-icl="${k}">${T("Libérer", "Free up")}</button>` : ""}</b></div>`).join("")
+    : `<p class="empty">${T("Rien d'iCloud n'est gardé sur ce Mac.", "Nothing from iCloud is kept on this Mac.")}</p>`;
+  $$("[data-icl]", $("#icl")).forEach(b => b.addEventListener("click", async () => {
+    const x = r.rows[+b.dataset.icl];
+    const ok = await modal(T(`Libérer ${fmtBytes(x.local)} ?`, `Free up ${fmtBytes(x.local)}?`),
+      `<p>${T(`« ${esc(x.label)} » reste dans iCloud. Seule la copie gardée sur ce Mac est enlevée ; elle revient quand tu ouvres un fichier.`, `“${esc(x.label)}” stays in iCloud. Only the copy kept on this Mac is removed; it comes back when you open a file.`)}</p>`,
+      [{ label: T("Annuler", "Cancel"), value: false }, { label: T("Libérer", "Free up"), value: true, cls: "primary" }]);
+    if (!ok) return;
+    b.disabled = true;
+    let y; try { y = await post("/api/icloud/evict", { path: x.path }); } catch (e) { b.disabled = false; return; }
+    toast(y.ok ? T(`${fmtBytes(y.freed)} libérés sur le Mac. ${y.msg}.`, `${fmtBytes(y.freed)} freed on the Mac. ${y.msg}.`) : esc(y.msg || T("Rien n'a été libéré.", "Nothing was freed.")), y.ok ? "ok" : "err", 8000);
+    loadICloud();
+  }));
+}
+
+// ---- C. carte du stockage en anneau (s'ouvre dossier par dossier)
+var sunStack = [];
+var SUN_COLORS = ["var(--cobalt)", "var(--teal)", "var(--amber)", "var(--gpu)", "var(--red)", "var(--ink-3)"];
+function sunRoot() {
+  const fm = ((scanData && scanData.map) || []).filter(x => x.size >= 1024 ** 2);
+  sunDraw(T("Tes dossiers", "Your folders"), fm.map(x => ({ name: x.label, size: x.size, path: /^(~\/|\/Applications)/.test(x.path) ? x.path : null })));
+}
+async function sunOpen(path) {
+  $("#sun-legend").innerHTML = `<p class="empty">${T("Mesure du dossier…", "Measuring folder…")}</p>`;
+  let r; try { r = await getJSON("/api/folder?path=" + encodeURIComponent(path)); } catch (e) { r = { ok: false }; }
+  if (!r.ok) { toast(esc(r.msg || T("Lecture impossible.", "Could not read.")), "err"); return sunStack.length ? sunOpen(sunStack[sunStack.length - 1]) : sunRoot(); }
+  const items = r.items.map(i => ({ name: i.name, size: i.size, path: i.dir ? r.path + "/" + i.name : null }));
+  if (r.rest) items.push({ name: T(`${r.rest_n} autres`, `${r.rest_n} more`), size: r.rest, path: null });
+  sunDraw(r.path.split("/").pop(), items);
+}
+function sunDraw(title, items) {
+  const svg = $("#sun"); svg.innerHTML = "";
+  const total = items.reduce((t, i) => t + i.size, 0) || 1;
+  const big = items.filter(i => i.size / total >= 0.015), small = items.filter(i => i.size / total < 0.015);
+  if (small.length) big.push({ name: T(`${small.length} petits éléments`, `${small.length} small items`), size: small.reduce((t, i) => t + i.size, 0), path: null });
+  const cx = 160, cy = 160, r0 = 78, r1 = 150;
+  let a = -Math.PI / 2;
+  const P = (r, ang) => `${cx + r * Math.cos(ang)} ${cy + r * Math.sin(ang)}`;
+  big.forEach((it, k) => {
+    const da = Math.max(0.004, 2 * Math.PI * it.size / total) - 0.006, b = a + da, large = da > Math.PI ? 1 : 0;
+    const path = svgEl("path", { d: `M${P(r1, a)} A${r1} ${r1} 0 ${large} 1 ${P(r1, b)} L${P(r0, b)} A${r0} ${r0} 0 ${large} 0 ${P(r0, a)}Z`,
+      class: "sun-seg" + (it.path ? " dir" : ""), style: `fill:${SUN_COLORS[k % SUN_COLORS.length]};opacity:${it.path ? 0.9 : 0.45}` }, svg);
+    const t = svgEl("title", {}, path); t.textContent = `${it.name} · ${fmtBytes(it.size)}`;
+    if (it.path) path.addEventListener("click", () => { sunStack.push(it.path); sunOpen(it.path); });
+    it.k = k; a = b + 0.006;
+  });
+  const c = svgEl("circle", { cx, cy, r: r0 - 6, class: "sun-center" + (sunStack.length ? " back" : "") }, svg);
+  svgEl("text", { x: cx, y: cy - 6, class: "sun-t" }, svg).textContent = title.length > 22 ? title.slice(0, 21) + "…" : title;
+  svgEl("text", { x: cx, y: cy + 16, class: "sun-v" }, svg).textContent = fmtBytes(total);
+  if (sunStack.length) svgEl("text", { x: cx, y: cy + 36, class: "sun-b" }, svg).textContent = T("← revenir", "← back");
+  c.addEventListener("click", () => { if (!sunStack.length) return; sunStack.pop(); sunStack.length ? sunOpen(sunStack[sunStack.length - 1]) : sunRoot(); });
+  $("#sun-legend").innerHTML = big.map(it => `<div class="sun-li${it.path ? " dir" : ""}" ${it.path ? `data-sp="${esc(it.path)}"` : ""}>
+      <i style="background:${SUN_COLORS[it.k % SUN_COLORS.length]};opacity:${it.path ? 0.9 : 0.45}"></i><span>${it.path ? "▸ " : ""}${esc(it.name)}</span><b>${fmtBytes(it.size)}</b></div>`).join("");
+  $$("[data-sp]", $("#sun-legend")).forEach(el => el.addEventListener("click", () => { sunStack.push(el.dataset.sp); sunOpen(el.dataset.sp); }));
 }

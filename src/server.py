@@ -60,6 +60,8 @@ import inventory  # noqa: E402
 import uninstall  # noqa: E402
 import checkup  # noqa: E402
 import diag  # noqa: E402
+import extras  # noqa: E402
+import hmac  # noqa: E402
 import dupes  # noqa: E402
 import history  # noqa: E402
 import errlog  # noqa: E402
@@ -552,7 +554,7 @@ def build_snapshot(st: State, cfg: dict) -> dict:
         alerts.append({"key": "macmon", "level": "warn", "msg": f"Capteurs : {status['macmon']}"})
     n = cfg.get("_notice")
     if n and time.time() < n["until"]:
-        alerts.append({"key": n["key"], "level": n["level"], "msg": n["msg"]})
+        alerts.append({k: n[k] for k in ("key", "level", "msg", "view") if k in n})
     snap["alerts"] = alerts
     return snap
 
@@ -730,10 +732,17 @@ def auto_checkup(ctx: dict):
                 ck.start()
                 while ck.status()["running"]:
                     time.sleep(5)
-                new = (ck.status().get("result") or {}).get("score")
+                res = ck.status().get("result") or {}
+                new = res.get("score")
                 if prev is not None and new is not None and new <= prev - 10:
-                    cfg["_notice"] = {"key": "checkup", "level": "warn", "until": time.time() + 6 * 3600,
+                    cfg["_notice"] = {"key": "checkup", "level": "warn", "until": time.time() + 6 * 3600, "view": "checkup",
                                       "msg": f"Note de santé en baisse : {new}/100 (avant {prev}). Détail : page Bilan de santé"}
+                elif new is not None:
+                    # rappel d'entretien : le geste qui rapporte le plus de points, s'il y en a un
+                    todo = sorted((c for c in res.get("checks") or [] if c.get("lost")), key=lambda c: -c["lost"])
+                    tip = f" À faire : {todo[0]['title'].lower()} ({todo[0]['advice'].split('.')[0]})." if todo else " Rien à faire."
+                    cfg["_notice"] = {"key": "maintenance", "level": "warn", "until": time.time() + 12 * 3600, "view": "checkup",
+                                      "msg": f"Entretien de la semaine : note {new}/100.{tip}"}
         time.sleep(3600)
 
 
@@ -829,7 +838,7 @@ def make_handler(hub: Hub, ctx: dict):
             # Fichiers de l'interface et /api/ping : publics (aucune donnée) ; tout le reste : jeton.
             # /api/widget : quelques chiffres en lecture seule pour le widget du bureau de macOS, qui est isolé
             # (bac à sable) et ne peut pas recevoir le jeton. Rien d'identifiant, aucune action possible.
-            if path not in ("/", "/index.html", "/api/ping", "/api/widget", "/widgets/index.json") and path not in STATIC and not self._token_ok():
+            if path not in ("/", "/index.html", "/api/ping", "/api/hello", "/api/widget", "/widgets/index.json") and path not in STATIC and not self._token_ok():
                 return
             if path in ("/", "/index.html"):
                 self._send(200, (web / "index.html").read_bytes(), "text/html; charset=utf-8")
@@ -839,6 +848,14 @@ def make_handler(hub: Hub, ctx: dict):
                 self._send(200, (web / path.lstrip("/")).read_bytes(), STATIC[path])
             elif path == "/api/ping":
                 self._json({"ok": True, "version": VERSION, "assets": assets_version()})
+            elif path == "/api/hello":
+                # L'app prouve que ce serveur est bien le sien SANS lui envoyer le jeton :
+                # elle envoie un nombre au hasard, le serveur répond HMAC-SHA256(jeton, nombre).
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                n = (q.get("n") or [""])[0]
+                if not re.fullmatch(r"[0-9a-f]{32,64}", n):
+                    return self._json({"ok": False}, 400)
+                self._json({"proof": hmac.new(token.encode(), n.encode(), hashlib.sha256).hexdigest()})
             elif path == "/api/widget":
                 with hub.lock:
                     last = hub.history[-1] if hub.history else "{}"
@@ -946,6 +963,18 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json(actions.browser_tabs())
             elif path == "/api/vm":
                 self._json(actions.vm_snapshot())
+            elif path == "/api/updates":
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                self._json(extras.app_updates(force=(q.get("force") or ["0"])[0] == "1"))
+            elif path == "/api/leftovers":
+                self._json(ctx["leftovers"].scan())
+            elif path == "/api/protection":
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                self._json(extras.protection(force=(q.get("force") or ["0"])[0] == "1"))
+            elif path == "/api/connections":
+                self._json(extras.connections())
+            elif path == "/api/icloud":
+                self._json(extras.icloud_state())
             elif path == "/api/scan":
                 self._json(scanner.status())
             elif path == "/stream":
@@ -1126,6 +1155,21 @@ def make_handler(hub: Hub, ctx: dict):
                 log_act("Fermeture forcée d'appli" if body.get("force") else "Fermeture d'appli", msg, ok)
                 return self._json({"ok": ok, "msg": msg})
 
+            if path == "/api/leftovers/trash":
+                if not isinstance(body.get("ids"), list):
+                    return self._json({"ok": False, "msg": "Sélection manquante"}, 400)
+                r = ctx["leftovers"].trash([str(i) for i in body["ids"]][:300])
+                log_act("Restes d'applis supprimées", f"{len(r['done'])} élément(s) à la Corbeille", r["ok"])
+                return self._json(r)
+
+            if path == "/api/icloud/evict":
+                r = extras.icloud_evict(str(body.get("path") or ""))
+                log_act("iCloud : place libérée", r.get("msg", ""), r.get("ok"))
+                return self._json(r)
+
+            if path == "/api/updates/open":
+                return self._json({"ok": extras.open_app(str(body.get("bid") or ""))})
+
             if path == "/api/uninstall":
                 if body.get("confirm") != "CORBEILLE" or not isinstance(body.get("ids"), list):
                     return self._json({"ok": False, "msg": "Confirmation manquante"}, 400)
@@ -1155,6 +1199,9 @@ def make_handler(hub: Hub, ctx: dict):
                 pane = {"storage": "x-apple.systempreferences:com.apple.settings.Storage",
                         "network": "x-apple.systempreferences:com.apple.Network-Settings.extension",
                         "battery": "x-apple.systempreferences:com.apple.Battery-Settings.extension",
+                        "firewall": "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall",
+                        "timemachine": "x-apple.systempreferences:com.apple.Time-Machine-Settings.extension",
+                        "appstore": "macappstore://showUpdatesPage",
                         "monitor": None}.get(str(body.get("pane")))
                 if body.get("pane") == "loginitems":
                     subprocess.run(["/usr/bin/open", "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"], timeout=10)
@@ -1273,7 +1320,8 @@ def main():
 
     env_tok = os.environ.get("AUSPEX_TOKEN", "")
     token = env_tok if re.fullmatch(r"[A-Za-z0-9_-]{32,128}", env_tok) else secrets.token_urlsafe(32)
-    ctx = {"token": token, "port": args.port, "cfg": cfg, "log_dir": log_dir,
+    hw.IPHONE_BIN = find_bin("iphoneinfo")
+    ctx = {"token": token, "port": args.port, "cfg": cfg, "log_dir": log_dir, "leftovers": extras.Leftovers(),
            "scanner": actions.Scanner(), "uninstaller": uninstall.Uninstaller(), "disk_reader": disk_reader,
            "history": hist, "dupes": dupes.DupeFinder(),
            "latest": lambda: json.loads(hub.history[-1]) if hub.history else None}

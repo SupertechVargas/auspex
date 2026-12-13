@@ -195,16 +195,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }.resume()
     }
 
+    /// Défi-réponse : le serveur prouve qu'il connaît le jeton (HMAC-SHA256 d'un nombre tiré au hasard),
+    /// sans que l'app ait à le lui envoyer. Un programme étranger sur le port ne reçoit donc jamais le jeton.
+    func verifyServer(_ cb: @escaping (Bool) -> Void) {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return cb(false) }
+        let nonce = bytes.map { String(format: "%02x", $0) }.joined()
+        var c = URLComponents(url: serverURL.appendingPathComponent("api/hello"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "n", value: nonce)]
+        URLSession.shared.dataTask(with: c.url!) { data, _, _ in
+            var ok = false
+            if let d = data, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let proof = j["proof"] as? String {
+                let mac = HMAC<SHA256>.authenticationCode(for: Data(nonce.utf8), using: SymmetricKey(data: Data(accessToken.utf8)))
+                let want = mac.map { String(format: "%02x", $0) }.joined()
+                ok = want.count == proof.count && zip(want.utf8, proof.utf8).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
+            }
+            DispatchQueue.main.async { cb(ok) }
+        }.resume()
+    }
+
     func ensureServer(_ done: @escaping (Bool) -> Void) {
         ping { up in
             if up {
-                // Un Auspex tourne déjà (start.command, ou ancienne instance) : il n'a pas notre jeton.
-                URLSession.shared.dataTask(with: authed(serverURL.appendingPathComponent("api/now"))) { _, resp, _ in
-                    DispatchQueue.main.async {
-                        if (resp as? HTTPURLResponse)?.statusCode == 200 { return done(true) }
-                        self.fail("Un autre Auspex occupe déjà le port 8765 (lancé depuis le Terminal ?). Arrête-le puis rouvre l'app.")
-                    }
-                }.resume()
+                // Quelque chose répond déjà sur le port : on vérifie qu'il connaît notre jeton AVANT de le lui envoyer.
+                self.verifyServer { ok in
+                    if ok { return done(true) }
+                    self.fail("Un autre programme occupe déjà le port 8765 (un Auspex lancé depuis le Terminal ?). Arrête-le puis rouvre l'app.")
+                }
                 return
             }
             let p = Process()
@@ -227,7 +244,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             var tries = 0
             func wait() {
                 self.ping { up in
-                    if up { return done(true) }
+                    if up {
+                        // le port a pu être pris par un autre programme entre-temps : même vérification
+                        return self.verifyServer { ok in
+                            if ok { return done(true) }
+                            self.fail("Un autre programme occupe déjà le port 8765. Arrête-le puis rouvre l'app.")
+                        }
+                    }
                     tries += 1
                     if tries > 40 || !p.isRunning { return done(false) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: wait)
