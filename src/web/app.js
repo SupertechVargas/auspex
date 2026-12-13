@@ -354,8 +354,10 @@ function renderPower(s) {
   $("#flow-state").txt = plugged ? (b.charging ? `Recharge complète dans ${fmtMin(b.min_to_full)}` : "Branché, charge en pause") : `Autonomie estimée ${fmtMin(b.min_to_empty)}`;
   // batterie
   if (b.health_pct != null) {
-    healthRing(b.health_pct / 100, b.health_pct >= 80 ? C.teal : b.health_pct >= 70 ? C.amber : C.red, nf(b.health_pct, 0) + " %", "santé");
-    $("#bh-cap").txt = `${b.full_mah} mAh sur ${b.design_mah} d'origine`;
+    const hp = b.apple_pct != null ? b.apple_pct : b.health_pct;
+    healthRing(hp / 100, hp >= 80 ? C.teal : hp >= 70 ? C.amber : C.red, nf(hp, 0) + " %", T("capacité max.", "max capacity"));
+    $("#bh-apple").txt = b.apple_pct != null ? T(`${b.apple_pct} % (le même chiffre que Réglages > Batterie)`, `${b.apple_pct} % (same figure as Settings > Battery)`) : "—";
+    $("#bh-cap").txt = T(`${b.full_mah} mAh sur ${b.design_mah} d'origine (${nf(b.health_pct, 1)} %)`, `${b.full_mah} mAh of ${b.design_mah} original (${nf(b.health_pct, 1)} %)`);
     $("#bh-cyc").txt = `${b.cycles} sur ${b.cycles_design || 1000} prévus`;
     $("#bh-v").txt = b.volts ? nf(b.volts, 2) + " V" : "—";
     $("#bh-a").txt = b.amps != null ? `${nf(b.amps, 2)} A (${b.watts > 0 ? "+" : ""}${nf(b.watts, 1)} W)` : "—";
@@ -370,7 +372,9 @@ function renderPower(s) {
     $("#bh-cells").txt = bx.cell_spread_mv != null ? T(`${bx.cell_spread_mv <= 30 ? "bon" : bx.cell_spread_mv <= 80 ? "correct" : "déséquilibré"} (${bx.cells_mv.length} cellules, écart ${bx.cell_spread_mv} mV)`,
       `${bx.cell_spread_mv <= 30 ? "good" : bx.cell_spread_mv <= 80 ? "fair" : "unbalanced"} (${bx.cells_mv.length} cells, ${bx.cell_spread_mv} mV apart)`) : "—";
     $("#bh-cond").txt = cond ? ({ Good: "Normal", Fair: "Correct", Poor: "Faible", "Service Recommended": "Réparation recommandée" }[cond] || cond) : "—";
-    $("#bh-note").txt = b.health_pct >= 80 ? "En bon état : Apple considère une batterie usée sous 80 %." : "Usure avancée : Apple recommande un remplacement sous 80 %.";
+    $("#bh-note").txt = (hp >= 80 ? T("En bon état : Apple considère une batterie usée sous 80 %. ", "Good condition: Apple considers a battery worn below 80 %. ") : T("Usure avancée : Apple recommande un remplacement sous 80 %. ", "Advanced wear: Apple recommends a replacement below 80 %. "))
+      + (b.apple_pct != null && Math.abs(b.apple_pct - b.health_pct) >= 1 ? T(`Pourquoi deux chiffres ? La mesure brute est ce que la batterie peut stocker aujourd'hui : elle bouge de quelques % selon la température, la charge et le calibrage, même sur une batterie neuve. Apple affiche une valeur lissée, qui sert pour la garantie : c'est elle qui compte.`,
+          `Why two figures? The raw reading is what the battery can hold today: it moves a few % with temperature, charge level and calibration, even on a new battery. Apple shows a smoothed value, used for warranty: that's the one that counts.`) : "");
   }
   // chargeur
   $("#adapter").htmlIf = !plugged ? `<p class="empty">Sur batterie : aucun chargeur branché.</p>` : !ad ? `<p class="empty">Chargeur détecté, détails indisponibles.</p>` :
@@ -1632,7 +1636,7 @@ async function loadWear() {
   const cyc = p.date_cycles_design ? `Au rythme mesuré (${nf(p.cycles_per_day, 2)} cycle/jour), les ${b.cycles_design} cycles seraient atteints vers ${esc(new Date(p.date_cycles_design).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}.` : "";
   $("#wear-body").innerHTML = b.health_pct == null ? `<p class="empty">Pas de batterie détectée.</p>` : `
     <div class="wear">
-      <div class="stat"><small>Capacité restante</small><b>${nf(b.health_pct, 1)} %</b><small>${b.full_mah} mAh sur ${b.design_mah} d'origine</small></div>
+      <div class="stat"><small>Capacité maximale (comme Apple)</small><b>${nf(b.apple_pct != null ? b.apple_pct : b.health_pct, 0)} %</b><small>mesure brute du jour : ${b.full_mah} mAh sur ${b.design_mah} (${nf(b.health_pct, 1)} %)</small></div>
       <div class="stat"><small>Cycles</small><b>${b.cycles}</b><small>Apple garantit 80 % de capacité jusqu'à ${b.cycles_design || 1000} cycles</small></div>
       <div class="stat"><small>Passage sous 80 %</small><b>${p.date_80 ? esc(new Date(p.date_80).toLocaleDateString("fr-FR", { month: "short", year: "numeric" })) : "—"}</b><small>${p.date_80 ? "projection" : "en attente de données"}</small></div>
     </div>
@@ -1747,7 +1751,7 @@ async function makeReport() {
       : `<p class="meta">Aucun bilan lancé : page Bilan de santé → Lancer le bilan, puis régénère ce rapport.</p>`}</section>
     <section><h2>Stockage et batterie</h2><table>
       ${row("SSD", d.total ? `${nf(d.free / 1e9)} Go libres sur ${nf(d.total / 1e9)} Go` : "—")}
-      ${row("Batterie", b.health_pct != null ? `${nf(b.health_pct, 1)} % de la capacité d'origine (${b.full_mah} / ${b.design_mah} mAh) · ${b.cycles} cycles sur ${b.cycles_design || 1000}` : "—")}
+      ${row("Batterie", b.health_pct != null ? `capacité maximale ${nf(b.apple_pct != null ? b.apple_pct : b.health_pct, 0)} % (mesure brute ${b.full_mah} / ${b.design_mah} mAh) · ${b.cycles} cycles sur ${b.cycles_design || 1000}` : "—")}
       ${row("Projection 80 %", p.date_80 ? esc(new Date(p.date_80).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })) : `en attente (${p.days_of_data || 0} j de relevés, 14 j nécessaires)`)}</table></section>
     <section><h2>Suivi sur 7 et 30 jours</h2><table>
       ${row("Température CPU maximale", `${s7.cpu_t_max != null ? nf(s7.cpu_t_max) + " °C (7 j)" : "—"} · ${s30.cpu_t_max != null ? nf(s30.cpu_t_max) + " °C (30 j)" : "—"}`)}
@@ -1840,7 +1844,7 @@ async function openBoost() {
         : info.charge_limit < 100 ? `La batterie s'arrête à ${info.charge_limit} % (elle monte parfois à 100 % pour se recalibrer) : c'est le meilleur réglage pour sa durée de vie.`
         : "Aucune : la batterie se charge à 100 %. Une limite à 80 % la ménage si le Mac reste souvent branché."}</small></span>
       <button class="ghost small" id="bo-limit">Réglages Batterie</button></div>
-    ${b.health_pct != null ? `<p class="hint">Santé ${nf(b.health_pct, 1)} % · ${b.cycles} cycles sur ${b.cycles_design || 1000}.</p>` : ""}`;
+    ${b.health_pct != null ? `<p class="hint">Capacité maximale ${nf(b.apple_pct != null ? b.apple_pct : b.health_pct, 0)} % · ${b.cycles} cycles sur ${b.cycles_design || 1000}.</p>` : ""}`;
   const go = modal("Batterie et fluidité", html, [{ label: "Fermer", value: null }, { label: "Libérer la mémoire", value: "go", cls: "primary" }]);
   $("#bo-limit").addEventListener("click", () => post("/api/open-settings", { pane: "battery" }));
   for (const [id, scope] of [["#bo-lp-b", "battery"], ["#bo-lp-c", "ac"]]) {

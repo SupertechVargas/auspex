@@ -124,7 +124,7 @@ class Checkup:
         # 3. Batterie
         self._step("Batterie et mémoire", 0.75)
         b = ((snap.get("hw") or {}).get("battery")) or {}
-        h = b.get("health_pct")
+        h = b.get("apple_pct") or b.get("health_pct")
         if h is not None:
             st_ = "ok" if h >= 90 else "warn" if h >= 80 else "bad"
             add("Batterie", "Capacité restante", st_,

@@ -65,7 +65,10 @@ def read_battery() -> dict | None:
         "cycles_design": d.get("DesignCycleCount9C"),
         "design_mah": design,
         "full_mah": full,
+        # mesure brute du jour (varie avec la température et la charge) : sert à la courbe d'usure
         "health_pct": round(100 * full / design, 1) if design and full else None,
+        # le chiffre affiché par Apple (Réglages > Batterie > Capacité maximale) : valeur lissée par macOS
+        "apple_pct": d.get("MaxCapacity") if isinstance(d.get("MaxCapacity"), int) and 0 < d.get("MaxCapacity") <= 110 else None,
         "volts": volts / 1000 if volts else None,
         "amps": amps / 1000 if isinstance(amps, int) else None,
         "watts": round(volts * amps / 1e6, 2) if volts and isinstance(amps, int) else None,
