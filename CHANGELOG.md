@@ -1,5 +1,20 @@
 # Journal des versions
 
+## 6.0 (13 décembre 2026)
+Une nouvelle apparence, plus proche d'une appli Mac.
+
+**Apparence**
+- Couleurs système de macOS partout (bleu, vert, orange, rouge, violet), en clair comme en sombre, toutes regroupées dans un seul fichier (`tokens.css`).
+- Barre latérale translucide par défaut, icônes dans de petits carrés de couleur, listes groupées, gros chiffres sur la vue d'ensemble et les widgets.
+- Accent « Comme le Mac » qui suit la couleur choisie dans les Réglages Système ; les anciens accents sont repris automatiquement.
+- Respect de « Réduire la transparence » et « Réduire les animations ».
+- Lisibilité vérifiée : contraste au moins 4,5:1 sur toutes les pages, en clair et en sombre.
+
+**Trois affichages au choix** (Réglages > Apparence > Affichage)
+- Auspex : l'affichage par défaut.
+- Verre : onglets en pilule en haut, tout en tuiles translucides.
+- Tableau : à la Moniteur d'activité, avec des tableaux triables (applis, processus, énergie, réseau, connexions, dossiers, démarrage) et un panneau d'actions sous la ligne choisie.
+
 ## 5.1 (13 décembre 2026)
 Entretien de fond, et Auspex qui se fait oublier.
 
