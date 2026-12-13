@@ -1131,7 +1131,7 @@ function renderSsdHealth(sm, status) {
       ${box(T("Écrit depuis sa fabrication", "Written since new"), `${nf(sm.written_tb, 1)} To`, T("c'est ce qui use un SSD", "this is what wears an SSD"))}
       ${box(T("Lu depuis sa fabrication", "Read since new"), `${nf(sm.read_tb, 1)} To`, T("lire n'use pas", "reading causes no wear"))}
       ${box(T("Température", "Temperature"), `${nf(sm.temp)} °C`, T("normal sous 70 °C", "normal below 70 °C"))}
-      ${box(T("Heures d'activité", "Active hours"), nf(sm.power_on_hours), T("compte seulement quand le SSD travaille", "counts only while the SSD is working"))}
+      ${box(T("Heures comptées par le SSD", "Hours counted by the SSD"), nf(sm.power_on_hours), T("chiffre bas sur tous les Mac Apple Silicon (gestion d'énergie propre à Apple) : pas l'âge réel du Mac", "low on every Apple Silicon Mac (Apple's own power management): not the Mac's real age"))}
       ${sm.power_cycles != null ? box(T("Allumages", "Power cycles"), nf(sm.power_cycles), "") : ""}
       ${box(T("Arrêts brutaux", "Unsafe shutdowns"), nf(sm.unsafe_shutdowns), T("batterie à plat ou plantage, sans extinction propre", "flat battery or crash, no clean shutdown"))}
       ${box(T("Réserve de secours", "Spare blocks"), `${nf(sm.spare_pct)} %`, sm.spare_threshold != null ? T(`alerte sous ${sm.spare_threshold} %`, `alert below ${sm.spare_threshold} %`) : "")}
