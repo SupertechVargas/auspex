@@ -374,5 +374,24 @@ class Colors(unittest.TestCase):
             self.assertIn(name + ":", dark, name)
 
 
+class StorageTargets(unittest.TestCase):
+    NEW = ("Library/Developer/Xcode/iOS DeviceSupport", "Library/iTunes/iPhone Software Updates")
+
+    def test_new_folders_listed_and_auto_clean(self):
+        import actions, care
+        listed = {rel for rel, _, _ in actions.DEV_CACHES}
+        for rel in self.NEW:
+            self.assertIn(rel, listed)
+            self.assertIn(rel, care.DEV_SAFE)
+
+    def test_auto_clean_stays_in_home(self):
+        import actions, care
+        for rel in care.DEV_SAFE:
+            self.assertFalse(rel.startswith(("/", "..")), rel)
+            self.assertNotIn("..", Path(rel).parts, rel)
+        self.assertFalse(actions.safe_target(Path("/System/Volumes/Preboot")))
+        self.assertFalse(actions.safe_target(actions.HOME))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

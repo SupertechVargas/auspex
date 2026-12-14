@@ -42,6 +42,8 @@ DEV_CACHES = [
     ("Library/Developer/CoreSimulator/Caches", "Caches du simulateur iOS", "Reconstruits automatiquement."),
     (".gradle/caches", "Cache Gradle", "Re-téléchargé au prochain build."),
     (".cargo/registry/cache", "Cache Cargo (Rust)", "Re-téléchargé au prochain build."),
+    ("Library/Developer/Xcode/iOS DeviceSupport", "Symboles d'iPhone (Xcode)", "Recopiés au prochain branchement de l'iPhone."),
+    ("Library/iTunes/iPhone Software Updates", "Mises à jour d'iPhone (.ipsw)", "Retéléchargées par le Finder si besoin."),
 ]
 INSTALLER_EXT = {".dmg", ".pkg", ".iso", ".xip", ".mpkg"}
 BIG_FILE_MIN = 300 * 1024**2

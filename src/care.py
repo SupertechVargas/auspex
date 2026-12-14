@@ -161,7 +161,8 @@ _clean_items: dict[str, Path] = {}
 KEEP_LOGS = {"DiagnosticReports", "Auspex", "CrashReporter"}        # utiles au Diagnostic : jamais touchés
 DEV_SAFE = {".cache/uv", ".cache/pip", "Library/Caches/pip", ".npm/_cacache", "Library/Caches/Yarn",
             "Library/Developer/Xcode/DerivedData", "Library/Developer/CoreSimulator/Caches", ".gradle/caches",
-            ".cargo/registry/cache"}          # pas les modèles d'IA : longs à retélécharger
+            ".cargo/registry/cache", "Library/Developer/Xcode/iOS DeviceSupport",
+            "Library/iTunes/iPhone Software Updates"}          # pas les modèles d'IA : longs à retélécharger
 INSTALLER_AGE_DAYS = 7
 
 
@@ -270,9 +271,10 @@ def system_space(watch: FolderWatch | None) -> dict:
         v["title"] = t
         if v["role"] == "Preboot":
             v["abnormal"] = v["size"] > PREBOOT_NORMAL
-            v["note"] = ("Beaucoup plus gros que la normale (10 à 15 Go) : macOS a gardé des fichiers d'anciennes mises à jour. "
-                         "Il ne faut pas y toucher à la main. La prochaine mise à jour de macOS fait souvent le ménage ; "
-                         "sinon, une réinitialisation (après sauvegarde) le remet à sa taille normale.") if v["abnormal"] \
+            v["note"] = ("Plus gros que la normale (10 à 15 Go) : il contient les composants de macOS et de Rosetta, "
+                         "et parfois ceux d'une mise à jour. Il ne faut pas y toucher à la main : macOS le gère seul. "
+                         "Installer les mises à jour en attente aide souvent ; sinon, une réinstallation de macOS "
+                         "(après sauvegarde) le remet à sa taille normale.") if v["abnormal"] \
                 else "Taille normale."
         else:
             v["note"] = note
