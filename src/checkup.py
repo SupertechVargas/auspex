@@ -25,6 +25,32 @@ def _gb(v):
     return None if v is None else v / 1e9
 
 
+# Bouton « Corriger » de chaque alerte : vraie correction quand elle existe, sinon la bonne page.
+FIXES = {
+    "Espace libre": {"kind": "clean", "label": "Nettoyer"},
+    "Protections de macOS": {"kind": "tool", "id": "firewall", "label": "Activer le coupe-feu"},
+    "Saturation de la mémoire": {"kind": "tool", "id": "purge", "then": "memory", "label": "Libérer la mémoire"},
+    "Plantages et redémarrages (30 j)": {"kind": "go", "id": "diag", "label": "Voir les causes"},
+    "Coupures (7 j)": {"kind": "go", "id": "diag", "label": "Voir les coupures"},
+    "Time Machine": {"kind": "open", "id": "timemachine", "label": "Ouvrir Time Machine"},
+    "Mises à jour de macOS": {"kind": "open", "id": "update", "label": "Installer"},
+}
+
+
+def fix_for(title: str) -> dict | None:
+    return FIXES.get(title)
+
+
+def boot_time() -> float:
+    m = re.search(r"sec = (\d+)", _out(["/usr/sbin/sysctl", "-n", "kern.boottime"], 5))
+    return float(m.group(1)) if m else 0.0
+
+
+def is_stale(ts: float | None, boot: float, now: float) -> bool:
+    """Bilan à refaire : absent, de plus d'un jour, ou antérieur au dernier démarrage du Mac."""
+    return ts is None or now - ts > 86400 or ts < boot
+
+
 class Checkup:
     def __init__(self, ctx: dict, store: Path | None = None):
         self.ctx = ctx
@@ -40,7 +66,10 @@ class Checkup:
 
     def status(self) -> dict:
         with self.lock:
-            return dict(self.state)
+            st = dict(self.state)
+        res = st.get("result") or {}
+        st["stale"] = not st["running"] and is_stale(res.get("ts"), boot_time(), time.time())
+        return st
 
     def start(self) -> bool:
         with self.lock:
@@ -79,7 +108,7 @@ class Checkup:
 
         def add(area, title, status, value, advice, lost):
             checks.append({"area": area, "title": title, "status": status, "value": value,
-                           "advice": advice, "lost": lost})
+                           "advice": advice, "lost": lost, "fix": None if status == "ok" else fix_for(title)})
 
         # 1. Stockage : espace libre + ce qui se récupère sans risque
         self._step("Analyse du stockage", 0.05)
@@ -101,7 +130,7 @@ class Checkup:
         elif pct is not None and (pct < 15 or free < th.get("disk_free_gb_min", 30) * 1e9):
             status, lost = "warn", 10
         adv = "Rien à faire."
-        if recover > 1e9:
+        if recover > 5e9:
             adv = f"{recover / 1e9:.1f} Go récupérables sans risque (caches, journaux, installateurs) : page Stockage.".replace(".", ",", 1)
             lost += 5 if status == "ok" else 0
             status = status if status != "ok" else "warn"
@@ -194,7 +223,7 @@ class Checkup:
         val = " · ".join(f"{lab} {'oui' if sec.get(k) else 'non' if sec.get(k) is False else '?'}" for k, lab in
                          (("filevault", "FileVault"), ("firewall", "coupe-feu"), ("sip", "SIP"), ("gatekeeper", "Gatekeeper")))
         adv = ("Rien à faire." if st_ == "ok" else
-               "Le coupe-feu est coupé (réglage d'origine d'Apple). Sur un Wi-Fi public, active-le : Réglages Système → Réseau → Coupe-feu."
+               "Le coupe-feu est coupé (réglage d'origine d'Apple). Le bouton l'active ; macOS demande ton mot de passe une fois."
                if st_ == "warn" else "À réactiver : " + ", ".join(names[k] for k in weak) + ".")
         add("Sécurité", "Protections de macOS", st_, val, adv, {"ok": 0, "warn": 1, "bad": 8}[st_])
 

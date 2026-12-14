@@ -410,5 +410,28 @@ class PhotosMessages(unittest.TestCase):
         self.assertNotIn("Photos Library.photoslibrary", src + (SRC / "care.py").read_text().split("def system_space")[0])
 
 
+class CheckupFix(unittest.TestCase):
+    def test_each_alert_has_a_fix(self):
+        import checkup
+        for title, kind in (("Espace libre", "clean"), ("Protections de macOS", "tool"),
+                            ("Saturation de la mémoire", "tool"), ("Plantages et redémarrages (30 j)", "go"),
+                            ("Coupures (7 j)", "go"), ("Time Machine", "open"), ("Mises à jour de macOS", "open")):
+            self.assertEqual(checkup.fix_for(title)["kind"], kind, title)
+        self.assertIsNone(checkup.fix_for("Usure"))
+
+    def test_stale(self):
+        import checkup
+        now = 1_000_000
+        self.assertTrue(checkup.is_stale(None, now - 10, now))
+        self.assertTrue(checkup.is_stale(now - 90_000, now - 200_000, now))   # plus d'un jour
+        self.assertTrue(checkup.is_stale(now - 600, now - 300, now))          # avant le redémarrage
+        self.assertFalse(checkup.is_stale(now - 600, now - 3600, now))
+
+    def test_firewall_tool_and_auth(self):
+        src = (SRC / "actions.py").read_text()
+        self.assertIn("socketfilterfw --setglobalstate on", src)
+        self.assertIn('"/api/tool"', (WEB / "app.js").read_text().split("async function post")[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

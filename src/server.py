@@ -1306,6 +1306,7 @@ def make_handler(hub: Hub, ctx: dict):
                         "battery": "x-apple.systempreferences:com.apple.Battery-Settings.extension",
                         "firewall": "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall",
                         "timemachine": "x-apple.systempreferences:com.apple.Time-Machine-Settings.extension",
+                        "update": "x-apple.systempreferences:com.apple.Software-Update-Settings.extension",
                         "appstore": "macappstore://showUpdatesPage",
                         "monitor": None}.get(str(body.get("pane")))
                 if body.get("pane") == "loginitems":

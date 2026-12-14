@@ -1758,11 +1758,34 @@ async function loadCheckup() {
       <b>${esc(c.area)}<small>${esc(c.title)}</small></b>
       <span class="val">${esc(c.value || "—")}<small>${esc(c.advice)}</small></span>
       <span class="lost">${c.lost ? "−" + c.lost : "✓"}</span>
-      ${c.status !== "ok" && CK_OPEN[c.title] ? `<button class="ghost small ck-open" data-open="${CK_OPEN[c.title][0]}">${CK_OPEN[c.title][1]}</button>` : ""}</div>`).join("");
+      ${c.fix ? `<button class="ghost small ck-open" data-fix='${esc(JSON.stringify(c.fix))}'>${esc(T(c.fix.label, c.fix.label))}</button>` : ""}</div>`).join("");
   } else if (r && r.error) { $("#ck-list").innerHTML = `<p class="empty">Le bilan a échoué : ${esc(r.error)}</p>`; }
   else ckRing(0, C.line, "—", "");
+  if (st.stale && !ckAuto) { ckAuto = true; post("/api/checkup/start", {}).then(() => setTimeout(loadCheckup, 300)).catch(() => {}); }
   loadActions();
 }
+let ckAuto = false;   // bilan périmé (plus d'un jour ou avant le redémarrage) : relancé une fois tout seul
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-fix]");
+  if (!b) return;
+  const f = JSON.parse(b.dataset.fix);
+  if (f.kind === "go") { location.hash = f.id; return; }
+  if (f.kind === "open") { post("/api/open-settings", { pane: f.id }).catch(() => {}); return; }
+  if (f.kind === "clean") {
+    location.hash = "storage";
+    await loadCare();
+    if (cleanData && cleanData.count) $("#clean-btn").click(); else toast(T("Rien à nettoyer sans risque pour l'instant.", "Nothing safe to clean right now."));
+    return;
+  }
+  if (f.kind === "tool") {
+    b.disabled = true;
+    let r; try { r = await post("/api/tool", { id: f.id, confirm: f.id }); } catch (err) { b.disabled = false; return; }
+    toast(esc(r.msg || (r.ok ? "Fait." : "Échec.")), r.ok ? "ok" : "err");
+    b.disabled = false;
+    if (f.then) location.hash = f.then;
+    else if (r.ok) post("/api/checkup/start", {}).then(() => setTimeout(loadCheckup, 300)).catch(() => {});
+  }
+});
 async function loadActions() {
   let rep; try { rep = await getJSON("/api/report"); } catch (e) { return; }
   const a = rep.actions || [];
@@ -2278,8 +2301,6 @@ async function loadSleep() {
 
 
 // ================================================================ ajouts du 13/12 : entretien complet
-var CK_OPEN = { "Protections de macOS": ["firewall", T("Ouvrir le coupe-feu", "Open firewall")],
-                "Time Machine": ["timemachine", T("Ouvrir Time Machine", "Open Time Machine")] };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-open]");
   if (b) post("/api/open-settings", { pane: b.dataset.open }).catch(() => {});

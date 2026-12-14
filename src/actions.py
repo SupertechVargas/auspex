@@ -693,6 +693,10 @@ def run_tool(tid: str) -> dict:
             after = _dns_ms()
             return {"ok": True, "msg": "Cache DNS vidé. Résolution d'apple.com : "
                     + (f"{after} ms (avant : {before} ms, c'était en cache)." if after is not None else "échec, vérifie le réseau.")}
+        if tid == "firewall":
+            ok, msg = _admin("/usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on",
+                             "Auspex veut activer le coupe-feu de macOS.", timeout=180)
+            return {"ok": ok, "msg": "Coupe-feu activé." if ok else msg}
         if tid == "finder":
             return _restart("Finder")
         if tid == "dock":
