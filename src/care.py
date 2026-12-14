@@ -286,7 +286,34 @@ def system_space(watch: FolderWatch | None) -> dict:
                 inside.append({"label": i["label"], "size": i["size"],
                                "note": "Géré par macOS, retéléchargé au besoin." if "AssetsV2" in i["path"] else
                                "Vidés au redémarrage." if "/var/folders" in i["path"] else "Gérés et nettoyés par macOS."})
-    return {"total": total, "free": free, "volumes": vols, "inside_data": inside}
+    return {"total": total, "free": free, "volumes": vols, "inside_data": inside, "media": media_space(vols)}
+
+
+MEDIA = {"photos": HOME / "Pictures/Photos Library.photoslibrary", "messages": HOME / "Library/Messages"}
+
+
+def _readable_size(p: Path) -> int | None:
+    """Taille si macOS laisse lire le dossier, sinon None (accès complet au disque non accordé)."""
+    if not p.exists():
+        return 0
+    try:
+        os.listdir(p)
+    except OSError:
+        return None
+    return actions.tree_size(p, time.time() + 10)
+
+
+def media_space(vols: list) -> dict:
+    """Poids de Photos et Messages. Lecture seule : on n'écrit jamais dans ces bibliothèques."""
+    out = {k: _readable_size(p) for k, p in MEDIA.items()}
+    out["hidden_max"] = None
+    if None in (out["photos"], out["messages"]):
+        data = next((v["size"] for v in vols if v["role"] == "Data"), 0)
+        seen = sum(actions.tree_size(Path(r), time.time() + 8) for r in
+                   (HOME, Path("/Applications"), Path("/Library"), Path("/private/var"),
+                    Path("/System/Volumes/Data/System/Library/AssetsV2")))
+        out["hidden_max"] = max(0, data - seen)
+    return out
 
 
 # ---------------------------------------------------------------- mémoire gaspillée

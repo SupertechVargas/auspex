@@ -758,3 +758,4 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .cl-h { margin: 12px 0 4px; font-size: 13px; } .cl-row { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; font-size: 13px; padding: 3px 0; }
 .cl-row small { color: var(--ink-3); }
 @media (max-width: 760px) { .care-grid { grid-template-columns: 1fr; } }
+.media-card { margin-top: 16px; } .media-card .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }

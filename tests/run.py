@@ -393,5 +393,22 @@ class StorageTargets(unittest.TestCase):
         self.assertFalse(actions.safe_target(actions.HOME))
 
 
+class PhotosMessages(unittest.TestCase):
+    def test_media_measured_or_bounded(self):
+        import care
+        r = care.system_space(None)
+        m = r["media"]
+        for k in ("photos", "messages"):
+            self.assertIn(k, m)
+            self.assertTrue(m[k] is None or m[k] >= 0)
+        if m["photos"] is None or m["messages"] is None:
+            self.assertGreaterEqual(m["hidden_max"], 0)
+
+    def test_photos_button_only_opens_app(self):
+        src = (SRC / "server.py").read_text()
+        self.assertIn('"photos"', src)
+        self.assertNotIn("Photos Library.photoslibrary", src + (SRC / "care.py").read_text().split("def system_space")[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

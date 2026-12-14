@@ -1311,6 +1311,9 @@ def make_handler(hub: Hub, ctx: dict):
                 if body.get("pane") == "loginitems":
                     subprocess.run(["/usr/bin/open", "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"], timeout=10)
                     return self._json({"ok": True})
+                if body.get("pane") == "photos":
+                    subprocess.run(["/usr/bin/open", "-b", "com.apple.Photos"], timeout=10)
+                    return self._json({"ok": True})
                 if body.get("pane") == "diskutil":
                     subprocess.run(["/usr/bin/open", "-b", "com.apple.DiskUtility"], timeout=10)
                     return self._json({"ok": True})

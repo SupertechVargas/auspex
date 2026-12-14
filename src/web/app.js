@@ -2507,7 +2507,21 @@ async function loadSysSpace() {
     + vols.map(v => `<div class="sys-row ${v.abnormal ? "bad" : ""}"><i style="background:${COL[v.role] || "var(--ink-3)"}"></i>
         <span><b>${esc(v.title)}</b><small>${esc(v.note || "")}</small></span><b>${fmtBytes(v.size)}</b></div>`).join("")
     + `<div class="sys-row"><i class="free"></i><span><b>${T("Libre", "Free")}</b></span><b>${fmtBytes(r.free || 0)}</b></div>`
-    + (r.inside_data.length ? `<p class="hint">${T("Dans tes données, gérés par macOS : ", "Inside your data, managed by macOS: ")}${r.inside_data.map(x => `${esc(x.label)} ${fmtBytes(x.size)}`).join(" · ")}.</p>` : "");
+    + (r.inside_data.length ? `<p class="hint">${T("Dans tes données, gérés par macOS : ", "Inside your data, managed by macOS: ")}${r.inside_data.map(x => `${esc(x.label)} ${fmtBytes(x.size)}`).join(" · ")}.</p>` : "")
+    + mediaCard(r.media);
+}
+function mediaCard(m) {
+  if (!m) return "";
+  const sz = v => v == null ? "?" : fmtBytes(v);
+  const hidden = m.photos == null || m.messages == null;
+  return `<div class="media-card"><b>${T("Photos et Messages", "Photos and Messages")}</b>
+    <div class="sys-row"><i></i><span>Photos</span><b>${sz(m.photos)}</b></div>
+    <div class="sys-row"><i></i><span>Messages</span><b>${sz(m.messages)}</b></div>
+    ${hidden && m.hidden_max != null ? `<p class="hint">${T("macOS cache leur poids exact : ensemble, au plus ", "macOS hides their exact size: together, at most ")}${fmtBytes(m.hidden_max)}.</p>` : ""}
+    <p class="hint">${T("Auspex ne supprime rien dans ces bibliothèques. Photos : Réglages › iCloud › « Optimiser le stockage du Mac » (les originaux restent dans iCloud). Messages : « Revoir les grosses pièces jointes » dans Stockage.",
+      "Auspex never deletes inside these libraries. Photos: Settings › iCloud › “Optimize Mac Storage” (originals stay in iCloud). Messages: “Review large attachments” in Storage.")}</p>
+    <div class="acts"><button class="ghost small" data-open="photos">${T("Ouvrir Photos", "Open Photos")}</button>
+      <button class="ghost small" data-open="storage">${T("Pièces jointes de Messages", "Messages attachments")}</button></div></div>`;
 }
 $("#growth-measure").addEventListener("click", async () => {
   await post("/api/growth/measure").catch(() => {});
