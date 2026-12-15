@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 6.3 (15 décembre 2026)
+- Doublons : analyse automatique en fond (chaque jour par défaut, réglable), à faible priorité et seulement quand Auspex n'est pas regardé. Les fichiers inchangés ne sont jamais relus (mémoire des empreintes). Seuls des fichiers identiques octet pour octet sont proposés, une copie est toujours gardée, tout part à la Corbeille.
+- Taille minimale d'un doublon réglable (100 Ko, 1 Mo, 10 Mo, 100 Mo) dans Réglages.
+- Photos : la photothèque n'est jamais touchée ; Auspex renvoie vers l'outil Doublons de l'app Photos.
+- Énergie : une phrase simple dit quelle appli pèse le plus (part en %) et quoi faire.
+
 ## 6.2 (15 décembre 2026)
 - Batterie : la « capacité maximale » affichée est maintenant celle de Réglages Système (elle restait bloquée à 100 % sur certains Mac).
 

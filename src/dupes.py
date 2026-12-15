@@ -8,10 +8,14 @@ Garde-fous :
   - fichiers iCloud non téléchargés ignorés (les lire les téléchargerait) ;
   - liens symboliques, paquets (.app, bibliothèques Photos/Musique) et dossiers cachés ignorés ;
   - une copie de chaque groupe est marquée « à garder » : actions.Scanner ne la propose jamais.
+
+Mémoire des empreintes : un fichier dont la taille et la date n'ont pas changé n'est pas relu.
+Mode « gentle » (tâche de fond) : pauses entre les lectures pour ne pas peser sur le Mac.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 import time
@@ -23,6 +27,35 @@ SKIP_SUFFIX = (".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".imovie
                ".photolibrary", ".aplibrary", ".bundle", ".framework", ".git")
 MIN_DUP = 1 * 1024 * 1024          # doublons : à partir de 1 Mo
 SF_DATALESS = 0x40000000           # fichier iCloud non téléchargé
+
+_cfg = {"min": MIN_DUP, "cache": None}
+
+
+def configure(min_bytes: int = MIN_DUP, cache: Path | None = None):
+    """Seuil de taille (réglage) et fichier de mémoire des empreintes."""
+    _cfg["min"] = max(1, int(min_bytes))
+    _cfg["cache"] = cache
+
+
+def _load_cache() -> dict:
+    try:
+        d = json.loads(_cfg["cache"].read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _save_cache(c: dict, seen: set):
+    if not _cfg["cache"]:
+        return
+    c = {k: v for k, v in c.items() if k in seen}
+    try:
+        _cfg["cache"].parent.mkdir(parents=True, exist_ok=True)
+        tmp = _cfg["cache"].with_suffix(".tmp")
+        tmp.write_text(json.dumps(c), encoding="utf-8")
+        os.replace(tmp, _cfg["cache"])
+    except OSError:
+        pass
 
 
 def _partial(p: Path, size: int) -> bytes | None:
@@ -37,7 +70,7 @@ def _partial(p: Path, size: int) -> bytes | None:
         return None
 
 
-def _full(p: Path, deadline: float) -> bytes | None:
+def _full(p: Path, deadline: float, gentle: bool = False) -> bytes | None:
     h = hashlib.blake2b(digest_size=32)
     try:
         with p.open("rb") as f:
@@ -48,16 +81,22 @@ def _full(p: Path, deadline: float) -> bytes | None:
                 if not b:
                     break
                 h.update(b)
+                if gentle:
+                    time.sleep(0.004)      # ~200 Mo/s au plus : le Mac reste fluide
     except OSError:
         return None
     return h.digest()
 
 
-def find_groups() -> list[dict]:
+def find_groups(gentle: bool = False) -> list[dict]:
     """Groupes de fichiers identiques : [{"size", "files": [{"path", "name", "keep"}]}], les plus lourds d'abord."""
-    deadline = time.time() + 120
+    deadline = time.time() + (1800 if gentle else 120)
+    min_size = _cfg["min"]
+    cache = _load_cache()
+    seen: set = set()
     by_size: dict[int, list[Path]] = {}
     mtime: dict[Path, float] = {}
+    mtime_ns: dict[Path, int] = {}
     for r in ROOTS:
         for dirpath, dirnames, filenames in os.walk(HOME / r, onerror=lambda e: None):
             if time.time() > deadline:
@@ -71,10 +110,11 @@ def find_groups() -> list[dict]:
                     st = os.lstat(p)
                 except OSError:
                     continue
-                if not stat.S_ISREG(st.st_mode) or st.st_flags & SF_DATALESS or st.st_size < MIN_DUP:
+                if not stat.S_ISREG(st.st_mode) or st.st_flags & SF_DATALESS or st.st_size < min_size:
                     continue
                 by_size.setdefault(st.st_size, []).append(p)
                 mtime[p] = st.st_mtime
+                mtime_ns[p] = st.st_mtime_ns
     groups = []
     for size, paths in by_size.items():
         if len(paths) < 2:
@@ -82,11 +122,26 @@ def find_groups() -> list[dict]:
         if time.time() > deadline:
             break
         # empreinte partielle d'abord, complète seulement pour celles qui se ressemblent
-        for same in _alike(paths, lambda p: _partial(p, size)):
-            for g in _alike(same, lambda p: _full(p, deadline)):
+        def digest(kind, fn):
+            def get(p):
+                key = str(p)
+                e = cache.get(key)
+                if not (isinstance(e, dict) and e.get("s") == size and e.get("m") == mtime_ns[p]):
+                    e = cache[key] = {"s": size, "m": mtime_ns[p]}
+                if kind not in e:
+                    h = fn(p)
+                    if h is None:
+                        return None
+                    e[kind] = h.hex()
+                seen.add(key)
+                return bytes.fromhex(e[kind])
+            return get
+        for same in _alike(paths, digest("p", lambda p: _partial(p, size))):
+            for g in _alike(same, digest("f", lambda p: _full(p, deadline, gentle))):
                 g.sort(key=mtime.get)          # la plus ancienne copie est proposée comme « à garder »
                 groups.append({"size": size, "files": [
                     {"path": str(p).replace(str(HOME), "~", 1), "name": p.name, "keep": j == 0} for j, p in enumerate(g)]})
+    _save_cache(cache, seen)
     groups.sort(key=lambda g: -g["size"] * (len(g["files"]) - 1))
     return groups[:200]
 

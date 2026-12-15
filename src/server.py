@@ -63,6 +63,7 @@ import diag  # noqa: E402
 import extras  # noqa: E402
 import pace  # noqa: E402
 import care  # noqa: E402
+import dupes  # noqa: E402
 import hmac  # noqa: E402
 import history  # noqa: E402
 import errlog  # noqa: E402
@@ -71,7 +72,7 @@ STARTED = time.time()
 import settings  # noqa: E402
 
 IS_MAC = sys.platform == "darwin"
-VERSION = "6.2"
+VERSION = "6.3"
 
 DEFAULT_CONFIG = {
     "interval_ms": 1000,
@@ -807,6 +808,33 @@ def care_loop(ctx: dict):
         time.sleep(3600)
 
 
+def dupes_loop(ctx: dict):
+    """Analyse des doublons en fond, tous les N jours (réglable), seulement quand Auspex n'est pas regardé.
+    Lecture lente et mémoire des empreintes : les fichiers inchangés ne sont jamais relus."""
+    time.sleep(1200)           # jamais pendant le démarrage du Mac
+    stamp = (ctx["log_dir"] or HERE / "logs") / "last-dupes.txt"
+    while True:
+        try:
+            every = ctx["cfg"].get("auto_dupes_days", 1)
+            if every and pace.idle() and not ctx["scanner"].running:
+                try:
+                    last = float(stamp.read_text())
+                except (OSError, ValueError):
+                    last = 0.0
+                if time.time() - last > every * 86400:
+                    groups = dupes.find_groups(gentle=True)
+                    stamp.write_text(str(time.time()))
+                    extra = sum(g["size"] * (len(g["files"]) - 1) for g in groups)
+                    if extra >= 500 * 1024**2:
+                        ctx["cfg"]["_notice"] = {"key": "dupes", "level": "warn", "until": time.time() + 12 * 3600,
+                                                 "view": "storage",
+                                                 "msg": f"Doublons trouvés : {extra / 1024**3:.1f} Go en copies identiques. "
+                                                        "Détail dans Stockage › Analyser (une copie est toujours gardée)."}
+        except Exception as e:  # noqa: BLE001
+            errlog.report("doublons en fond", e)
+        time.sleep(3600)
+
+
 def auto_checkup(ctx: dict):
     """Bilan automatique (tous les N jours, réglable) ; prévient si la note baisse d'au moins 10 points."""
     time.sleep(600)   # jamais pendant le démarrage du Mac
@@ -1014,6 +1042,8 @@ def make_handler(hub: Hub, ctx: dict):
                                        "log_days": c.get("log_days", 14), "internet_host": c["internet_host"],
                                        "auto_checkup_days": c["auto_checkup_days"],
                                        "auto_clean_days": c.get("auto_clean_days", 0),
+                                       "dupes_min_kb": c.get("dupes_min_kb", 1024),
+                                       "auto_dupes_days": c.get("auto_dupes_days", 1),
                                        "thresholds": {k: c["thresholds"].get(k) for k in settings.THRESHOLDS}},
                             "choices": settings.CHOICES, "bounds": settings.THRESHOLDS,
                             "app_mode": bool(os.environ.get("AUSPEX_TOKEN")), "version": VERSION})
@@ -1428,11 +1458,13 @@ def main():
            "scanner": actions.Scanner(), "uninstaller": uninstall.Uninstaller(), "disk_reader": disk_reader,
            "history": hist,
            "latest": lambda: hub.snap}
+    dupes.configure(cfg.get("dupes_min_kb", 1024) * 1024, (log_dir or HERE / "logs") / "dupes-cache.json")
     ctx["folders"] = care.FolderWatch((log_dir or HERE / "logs") / "folders.json")
     ctx["cfg"]["_growth"] = ctx["folders"].report().get("alerts") or []
     if not args.demo:
         threading.Thread(target=auto_checkup, args=(ctx,), daemon=True).start()
         threading.Thread(target=care_loop, args=(ctx,), daemon=True).start()
+        threading.Thread(target=dupes_loop, args=(ctx,), daemon=True).start()
     ctx["checkup"] = checkup.Checkup(ctx, (log_dir or HERE / "logs") / "checkup.json" if not args.demo else None)
     url = f"http://127.0.0.1:{args.port}"
     url_tok = f"{url}/#t={token}"

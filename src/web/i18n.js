@@ -19,6 +19,10 @@
     "Serveur": "Server", "Ce que c'est": "What it is", "Connexions": "Connections", "Dossier": "Folder", "Emplacement": "Location",
     "Taille": "Size", "Programme": "Program", "Quand et pour qui": "When and for whom",
     "Choisis une ligne pour voir ses actions.": "Pick a row to see its actions.", "Ouvrir le dossier": "Open folder",
+    // doublons en fond (6.3)
+    "Analyse des doublons en fond": "Background duplicate scan", "Chaque jour": "Every day",
+    "Cherche les fichiers identiques quand tu n'utilises pas Auspex, sans ralentir le Mac, puis te prévient. Rien n'est supprimé sans toi, une copie est toujours gardée.": "Looks for identical files while you are not using Auspex, without slowing the Mac, then tells you. Nothing is deleted without you, one copy is always kept.",
+    "Taille minimale d'un doublon": "Minimum duplicate size", "Plus petit = plus de fichiers trouvés, mais analyse plus longue.": "Smaller = more files found, but a longer scan.",
     // navigation et cadre
     "Sections": "Sections", "Vue d'ensemble": "Overview", "Mémoire et applis": "Memory and apps", "Stockage": "Storage",
     "Réseau": "Network", "Énergie et capteurs": "Energy and sensors", "Alimentation et ports": "Power and ports",

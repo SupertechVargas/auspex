@@ -21,6 +21,8 @@ CHOICES = {
     "internet_host": ["1.1.1.1", "8.8.8.8", "9.9.9.9"],
     "auto_checkup_days": [0, 7, 14, 30],
     "auto_clean_days": [0, 7, 14, 30],
+    "dupes_min_kb": [100, 1024, 10240, 102400],      # taille minimale d'un doublon (100 Ko, 1 Mo, 10 Mo, 100 Mo)
+    "auto_dupes_days": [0, 1, 7],                    # analyse des doublons en fond
 }
 # seuils : [attention, critique] (ou une seule valeur) avec bornes
 THRESHOLDS = {
@@ -29,7 +31,7 @@ THRESHOLDS = {
     "net_loss_pct": (1, 100),
 }
 DEFAULTS = {"interval_ms": 1000, "history_days": 30, "log_days": 14, "internet_host": "1.1.1.1",
-            "auto_checkup_days": 7, "auto_clean_days": 0}
+            "auto_checkup_days": 7, "auto_clean_days": 0, "dupes_min_kb": 1024, "auto_dupes_days": 1}
 
 
 def migrate():
@@ -101,4 +103,6 @@ def apply(cfg: dict):
     cfg["history_days"] = s.get("history_days", DEFAULTS["history_days"])
     cfg["auto_checkup_days"] = s.get("auto_checkup_days", DEFAULTS["auto_checkup_days"])
     cfg["auto_clean_days"] = s.get("auto_clean_days", DEFAULTS["auto_clean_days"])
+    cfg["dupes_min_kb"] = s.get("dupes_min_kb", DEFAULTS["dupes_min_kb"])
+    cfg["auto_dupes_days"] = s.get("auto_dupes_days", DEFAULTS["auto_dupes_days"])
     cfg["thresholds"].update(s.get("thresholds", {}))

@@ -537,6 +537,90 @@ class Memory(unittest.TestCase):
         self.assertAlmostEqual(got, float(re.sub(r"[^0-9.]", "", top)), delta=5)
 
 
+class Dupes(unittest.TestCase):
+    """Doublons : seulement des fichiers identiques, seuil réglable, empreintes mémorisées."""
+
+    CODE = """
+import json, sys, os, time
+from pathlib import Path
+import dupes
+dupes.configure(min_bytes=int(sys.argv[1]), cache=Path(sys.argv[2]))
+calls = []
+orig = dupes._full
+dupes._full = lambda p, d, gentle=False: (calls.append(p.name), orig(p, d, gentle))[1]
+g = dupes.find_groups()
+print(json.dumps({"groups": [[f["name"] for f in x["files"]] for x in g],
+                  "keep": [sum(f["keep"] for f in x["files"]) for x in g], "full": sorted(calls)}))
+"""
+
+    def run_code(self, home, min_bytes, cache):
+        out = subprocess.run([sys.executable, "-B", "-c", self.CODE, str(min_bytes), str(cache)], cwd=SRC,
+                             env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    def test_exact_only_threshold_and_cache(self):
+        kb = 1024
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t).resolve()
+            cache = home / "cache.json"
+            files = {"Documents/a.bin": (b"A", 300), "Documents/b.bin": (b"A", 300),            # identiques
+                     "Documents/c.bin": (b"C", 300),                                           # même taille, autre contenu
+                     "Pictures/p1.jpg": (b"P", 150), "Downloads/p2.jpg": (b"P", 150),         # petits : seuil
+                     "Pictures/Photos Library.photoslibrary/o1.jpg": (b"Z", 300),             # photothèque : jamais
+                     "Pictures/Photos Library.photoslibrary/o2.jpg": (b"Z", 300)}
+            for rel, (c, n) in files.items():
+                p = home / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(c * (n * kb))
+            r = self.run_code(home, 1024 * kb, cache)
+            self.assertEqual(r["groups"], [], "sous 1 Mo : rien")
+            r = self.run_code(home, 100 * kb, cache)
+            names = sorted(sorted(g) for g in r["groups"])
+            self.assertEqual(names, [["a.bin", "b.bin"], ["p1.jpg", "p2.jpg"]])
+            self.assertEqual(r["keep"], [1, 1], "une copie gardée par groupe")
+            self.assertNotIn("c.bin", sum(r["groups"], []), "même taille mais contenu différent")
+            self.assertFalse(any(n.startswith("o") for n in sum(r["groups"], [])), "photothèque ignorée")
+            r2 = self.run_code(home, 100 * kb, cache)
+            self.assertEqual(r2["full"], [], "deuxième passage : empreintes relues depuis la mémoire")
+            self.assertEqual(sorted(sorted(g) for g in r2["groups"]), names)
+            (home / "Documents/b.bin").write_bytes(b"B" * (300 * kb))
+            r3 = self.run_code(home, 100 * kb, cache)
+            self.assertEqual([sorted(g) for g in r3["groups"]], [["p1.jpg", "p2.jpg"]], "fichier modifié : plus en doublon")
+
+    def test_settings_validated(self):
+        import settings
+        c = settings.clean({"dupes_min_kb": 100, "auto_dupes_days": 7})
+        self.assertEqual((c["dupes_min_kb"], c["auto_dupes_days"]), (100, 7))
+        c = settings.clean({"dupes_min_kb": 3, "auto_dupes_days": True})
+        self.assertNotIn("dupes_min_kb", c)
+        self.assertNotIn("auto_dupes_days", c)
+        self.assertEqual((settings.DEFAULTS["dupes_min_kb"], settings.DEFAULTS["auto_dupes_days"]), (1024, 1))
+
+    def test_background_job_is_gentle(self):
+        src = (SRC / "dupes.py").read_text(encoding="utf-8")
+        self.assertIn("gentle", src)
+        srv = (SRC / "server.py").read_text(encoding="utf-8")
+        self.assertIn("def dupes_loop", srv)
+        self.assertIn("pace.idle()", srv.split("def dupes_loop")[1].split("\ndef ")[0])
+
+
+class EnergyShare(unittest.TestCase):
+    def test_share_adds_up(self):
+        import history
+        h = history.History.__new__(history.History)
+        import sqlite3, threading
+        h.db = sqlite3.connect(":memory:", check_same_thread=False)
+        h.lock = threading.RLock()
+        h.db.execute("CREATE TABLE energy (ts INTEGER, name TEXT, power REAL, cpu REAL)")
+        now = int(time.time())
+        h.db.executemany("INSERT INTO energy VALUES (?,?,?,?)",
+                         [(now - i, n, p, 1.0) for i in range(3) for n, p in (("A", 60.0), ("B", 30.0), ("C", 10.0))])
+        r = h.energy_top(24)
+        self.assertEqual([i["name"] for i in r["items"]], ["A", "B", "C"])
+        self.assertEqual([i["share_pct"] for i in r["items"]], [60, 30, 10])
+
+
 class PhotosMessages(unittest.TestCase):
     def test_media_measured_or_bounded(self):
         import care

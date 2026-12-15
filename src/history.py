@@ -282,10 +282,12 @@ class History:
             samples = self.db.execute("SELECT COUNT(DISTINCT ts) FROM energy WHERE ts >= ?", (t0,)).fetchone()[0]
             rows = self.db.execute("SELECT name, SUM(power), MAX(power), AVG(cpu), COUNT(*) FROM energy WHERE ts >= ? "
                                    "GROUP BY name ORDER BY SUM(power) DESC LIMIT ?", (t0, n)).fetchall()
+            total = self.db.execute("SELECT SUM(power) FROM energy WHERE ts >= ?", (t0,)).fetchone()[0] or 0.0
         # moyenne sur TOUS les relevés (un processus absent d'un relevé y comptait pour ~0)
         return {"samples": samples, "hours": hours,
                 "items": [{"name": a, "avg_power": round(b / max(1, samples), 2), "max_power": round(c, 1),
-                           "avg_cpu": round(d, 1), "seen": e} for a, b, c, d, e in rows]}
+                           "avg_cpu": round(d, 1), "seen": e,
+                           "share_pct": round(100 * b / total) if total else 0} for a, b, c, d, e in rows]}
 
     def battery_log(self) -> list[dict]:
         with self.lock:

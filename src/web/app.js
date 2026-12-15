@@ -1704,10 +1704,13 @@ async function loadDiag() {
 function renderEnergy() {
   const e = energyH === 24 ? diagData.energy : diagData.energy7;
   const max = Math.max(0.1, ...e.items.map(i => i.avg_power));
-  $("#dg-energy").innerHTML = e.items.length ? e.items.map(i => `<div class="ebar"><span title="${esc(i.name)}">${esc(i.name)}</span>
+  const top = e.items[0];
+  const who = top && e.samples >= 3 ? `<p class="hint"><b>${esc(top.name)}</b> ${T(`pèse le plus : environ ${top.share_pct} % de l'énergie des applis ${energyH === 24 ? "ces dernières 24 h" : "ces 7 derniers jours"}.`,
+    `uses the most: about ${top.share_pct}% of apps' energy ${energyH === 24 ? "over the last 24 h" : "over the last 7 days"}.`)} ${top.share_pct >= 40 ? T("Si la batterie fond vite, c'est le premier suspect : ferme-la quand tu ne t'en sers pas.", "If the battery drains fast, it is the first suspect: quit it when you are not using it.") : T("Aucune appli ne domine : la consommation est répartie.", "No single app dominates: usage is spread out.")}</p>` : "";
+  $("#dg-energy").innerHTML = who + (e.items.length ? e.items.map(i => `<div class="ebar"><span title="${esc(i.name)}">${esc(i.name)}</span>
       <div class="bar"><i style="width:${100 * i.avg_power / max}%"></i></div><b>${nf(i.avg_power, 1)}</b></div>`).join("")
       + `<p class="hint">${e.samples} relevé${e.samples > 1 ? "s" : ""}. Chiffre = impact énergétique moyen (même unité que le Moniteur d'activité, 100 ≈ un cœur à fond).</p>`
-    : `<p class="empty">Premier relevé dans 2 minutes : Auspex vient de commencer à noter qui consomme.</p>`;
+    : `<p class="empty">Premier relevé dans 2 minutes : Auspex vient de commencer à noter qui consomme.</p>`);
 }
 $$("#dg-eseg button").forEach(b => b.addEventListener("click", () => {
   energyH = +b.dataset.h; $$("#dg-eseg button").forEach(x => x.classList.toggle("on", x === b)); if (diagData) renderEnergy();
@@ -2480,6 +2483,7 @@ function mediaCard(m) {
     ${hidden && m.hidden_max != null ? `<p class="hint">${T("macOS cache leur poids exact : ensemble, au plus ", "macOS hides their exact size: together, at most ")}${fmtBytes(m.hidden_max)}.</p>` : ""}
     <p class="hint">${T("Auspex ne supprime rien dans ces bibliothèques. Photos : Réglages › iCloud › « Optimiser le stockage du Mac » (les originaux restent dans iCloud). Messages : « Revoir les grosses pièces jointes » dans Stockage.",
       "Auspex never deletes inside these libraries. Photos: Settings › iCloud › “Optimize Mac Storage” (originals stay in iCloud). Messages: “Review large attachments” in Storage.")}</p>
+    <p class="hint">${T("Doublons dans Photos : utilise l'outil Doublons de l'app Photos (barre latérale › Utilitaires › Doublons). Auspex ne touche jamais à la photothèque.", "Duplicates in Photos: use the Duplicates tool in the Photos app (sidebar › Utilities › Duplicates). Auspex never touches the library.")}</p>
     <div class="acts"><button class="ghost small" data-open="photos">${T("Ouvrir Photos", "Open Photos")}</button>
       <button class="ghost small" data-open="storage">${T("Pièces jointes de Messages", "Messages attachments")}</button></div></div>`;
 }
