@@ -307,7 +307,7 @@ class Web(unittest.TestCase):
         srv = (SRC / "server.py").read_text(encoding="utf-8")
         post = set(re.findall(r'path == "(/api/[a-z0-9/_-]+)"', srv.split("def do_POST", 1)[1]))
         sens = set(re.findall(r'"(/api/[a-z0-9/_-]+)":', (WEB / "app.js").read_text(encoding="utf-8").split("SENSITIVE", 1)[1].split("};", 1)[0]))
-        harmless = {"/api/checkup/start", "/api/diag/reveal", "/api/dupes/scan", "/api/folder/reveal", "/api/open-settings",
+        harmless = {"/api/checkup/start", "/api/diag/reveal", "/api/folder/reveal", "/api/open-settings",
                     "/api/reveal", "/api/scan", "/api/speedtest", "/api/updates/open", "/api/growth/measure"}   # lire, montrer ou ouvrir : rien ne change
         self.assertTrue(post, "routes POST introuvables")
         self.assertEqual(post - sens - harmless, set(), "route qui modifie le Mac sans Touch ID")
@@ -391,6 +391,68 @@ class StorageTargets(unittest.TestCase):
             self.assertNotIn("..", Path(rel).parts, rel)
         self.assertFalse(actions.safe_target(Path("/System/Volumes/Preboot")))
         self.assertFalse(actions.safe_target(actions.HOME))
+
+
+class Analyse(unittest.TestCase):
+    """Faux dossier personnel : l'analyse trouve chaque fichier, au bon poids, et garde une copie des doublons."""
+
+    def test_one_list_with_right_sizes(self):
+        code = """
+import json, sys
+import actions
+actions.list_gui_apps = lambda: [{"id": "com.open.app", "name": "Ouverte"}]
+actions.unused_apps = lambda *a: []
+s = actions.Scanner(); s.running = True; s._run()
+r = s.result
+assert r, s.step
+got = [dict(i, key=c["key"], ok=bool(s.resolve(i["id"], True))) for c in r["categories"] for i in c["items"]]
+print(json.dumps(got))
+"""
+        mb = 1024 ** 2
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t).resolve()
+            sup = "Library/Application Support/"
+            files = {"Downloads/app.dmg": 5, "Projets/gros.bin": 120, "Documents/a.bin": 3, "Documents/b.bin": 3,
+                     "Documents/grand1.mov": 110, "Documents/grand2.mov": 110,
+                     "Library/Caches/com.ferme.app/x": 4, "Library/Caches/com.open.app/x": 4, "Library/Caches/com.apple.x/x": 4,
+                     sup + "Fermee/Cache/x": 6, sup + "Ouverte/Cache/x": 6, "Library/Logs/Auspex/x": 2,
+                     sup + "com.apple.wallpaper/aerials/videos/v.mov": 7}
+            for rel, n in files.items():
+                p = home / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes((rel if n not in (3, 110) else "x").encode()[:1] * (n * mb))
+            out = subprocess.run([sys.executable, "-B", "-c", code], cwd=SRC, env={**os.environ, "HOME": str(home)},
+                                 capture_output=True, text=True, timeout=120)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            got = {i["path"]: i for i in json.loads(out.stdout)}
+            for rel, n in files.items():
+                self.assertTrue((home / rel).exists(), "l'analyse ne touche à rien")
+            want = {"~/Downloads/app.dmg": 5, "~/Projets/gros.bin": 120, "~/Library/Caches/com.ferme.app": 4,
+                    "~/" + sup + "Fermee/Cache": 6, "~/" + sup + "com.apple.wallpaper/aerials/videos/v.mov": 7}
+            for path, n in want.items():
+                self.assertTrue(got[path]["ok"], path)
+                self.assertAlmostEqual(got[path]["size"] / mb, n, delta=0.1, msg=path)
+            for path in ("~/Library/Caches/com.open.app", "~/" + sup + "Ouverte/Cache"):
+                self.assertFalse(got[path]["ok"], "cache d'une appli ouverte : " + path)
+            self.assertNotIn("~/Library/Caches/com.apple.x", got)
+            self.assertNotIn("~/Library/Logs/Auspex", got)
+            for pair in (("a.bin", "b.bin"), ("grand1.mov", "grand2.mov")):
+                listed = [f for f in pair if "~/Documents/" + f in got]
+                self.assertEqual(len(listed), 1, "une copie reste toujours hors de la liste")
+
+
+class Memory(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "Mac uniquement")
+    def test_footprint_matches_top(self):
+        import actions
+        with subprocess.Popen([sys.executable, "-c", "x=bytearray(b'1')*(200<<20);print(1,flush=True);input()"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+            p.stdout.readline()
+            got = actions.footprint(p.pid) / 1024 ** 2
+            top = subprocess.run(["/usr/bin/top", "-l", "1", "-pid", str(p.pid), "-stats", "mem"],
+                                 capture_output=True, text=True).stdout.split()[-1]
+            p.communicate(b"\n")
+        self.assertAlmostEqual(got, float(re.sub(r"[^0-9.]", "", top)), delta=5)
 
 
 class PhotosMessages(unittest.TestCase):

@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 6.1 (15 décembre 2026)
+Retour au but premier : le stockage et la mémoire.
+
+- Stockage : un seul bouton « Analyser » et une seule liste triée par taille (installateurs, caches, vidéos de fond d'écran, gros fichiers dès 100 Mo, doublons). Rien n'est coché d'office, tout part à la Corbeille après confirmation.
+- Espace libre mesuré avant et après le vidage de la Corbeille.
+- Mémoire par appli juste : la mémoire compressée est comptée, comme dans le Moniteur d'activité.
+- Auspex dit ce que macOS l'empêche de lire, et ouvre le réglage si tu veux l'autoriser.
+
 ## 6.0 (13 décembre 2026)
 Une nouvelle apparence, plus proche d'une appli Mac.
 

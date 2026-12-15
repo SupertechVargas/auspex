@@ -64,7 +64,7 @@
           <button class="gauge" data-explain="pressure"><span>Pression</span><b id="mv-press">—</b><small id="mv-press-s"></small></button>
           <button class="gauge" data-explain="swap"><span>Écriture sur le SSD</span><b id="mv-swap">—</b><small id="mv-swap-s"></small></button>
           <button class="gauge" data-explain="compressed"><span>Compression</span><b id="mv-comp">—</b><small id="mv-comp-s"></small></button>
-          <button class="gauge" data-explain="app"><span>Récupérable en fermant des applis</span><b id="mv-free">—</b><small id="mv-free-s"></small></button>
+          <button class="gauge" data-explain="app"><span>Occupé par des applis endormies</span><b id="mv-free">—</b><small id="mv-free-s"></small></button>
         </div>
         <h3 class="sub">Que faire maintenant</h3>
         <div id="mv-todo"><p class="empty">—</p></div>
@@ -202,22 +202,30 @@
           <div class="kv"><span>Écriture</span><b data-k="disk_w">—</b></div>
           <div class="kv"><span>Santé du SSD</span><b id="smart-short">—</b></div>
           <div class="row-btns">
-            <button class="primary" id="scan-btn">Analyser le stockage</button>
+            <button class="primary" id="scan-btn">Analyser</button>
             <button class="ghost" data-settings="storage">Réglages Stockage de macOS</button>
           </div>
           <div class="scan-prog" id="scan-prog" hidden><div class="bar"><i id="scan-bar"></i></div><span id="scan-step"></span></div>
         </div>
       </div>
 
+      <div class="panel" id="access" hidden>
+        <div class="panel-head"><h2>Ce qu'Auspex ne peut pas lire</h2><button class="ghost small" data-settings="fulldisk">Ouvrir le réglage</button></div>
+        <p class="hint" id="access-txt"></p>
+      </div>
+      <div id="cats"></div>
+      <div class="panel trash-panel">
+        <div>
+          <h2>Corbeille</h2>
+          <p class="hint">Ce qu'Auspex jette arrive ici : rien n'est perdu tant qu'elle n'est pas vidée (clic droit → Remettre dans le Finder). La place ne se libère vraiment qu'au vidage.</p>
+          <p class="ok-line" id="trash-gain" hidden></p>
+        </div>
+        <button class="danger" id="empty-trash">Vider la Corbeille…</button>
+      </div>
+
       <div class="panel" id="care-panel">
         <div class="panel-head"><h2>Entretien du disque</h2><span class="hint" id="care-head" style="margin:0"></span></div>
         <div class="care-grid">
-          <div class="care-box">
-            <h3>Nettoyage sans risque</h3>
-            <p class="hint">Caches d'applis fermées, journaux, caches de téléchargement, installateurs déjà utilisés. Tout part à la Corbeille et se recrée au besoin.</p>
-            <b class="care-big" id="clean-total">—</b>
-            <div class="row-btns"><button class="primary" id="clean-btn" disabled>Voir et nettoyer</button></div>
-          </div>
           <div class="care-box">
             <h3>Dossiers qui grossissent</h3>
             <div id="growth"><p class="empty">Lecture…</p></div>
@@ -256,31 +264,13 @@
           <svg id="sun" viewBox="0 0 320 320" role="img" aria-label="Carte du stockage en anneau"></svg>
           <div id="sun-legend" class="sun-legend"></div>
         </div>
-        <p class="hint">Les dossiers protégés par macOS (Mail, Messages, Photos, données des applis en bac à sable) ne sont pas comptés : les lire ferait apparaître des demandes d'autorisation.</p>
+        <p class="hint">Les dossiers protégés par macOS (Mail, Messages, Photos, Corbeille) ne sont comptés que si tu as donné l'Accès complet au disque à Auspex.</p>
       </div>
 
       <div class="panel" id="icl-panel" hidden>
         <div class="panel-head"><h2>iCloud : ce qui est gardé sur ce Mac</h2><span class="hint" id="icl-head" style="margin:0"></span></div>
         <div id="icl"></div>
         <p class="hint">« Libérer » enlève la copie gardée sur le Mac. Le fichier reste dans iCloud et revient tout seul quand tu l'ouvres (il faut Internet). Les fichiers pas encore envoyés dans iCloud ne sont jamais touchés.</p>
-      </div>
-
-      <div id="cats"></div>
-
-      <div class="panel" id="dupes">
-        <div class="panel-head"><h2>Doublons et fichiers oubliés</h2>
-          <button class="ghost small" id="dp-scan">Chercher</button></div>
-        <p class="hint">Dans Bureau, Documents, Téléchargements, Films, Musique et Images. Deux fichiers ne sont « doublons » que s'ils sont identiques octet pour octet. Une copie de chaque fichier est toujours gardée (la plus ancienne est cochée « à garder »). Les fichiers iCloud non téléchargés ne sont pas touchés.</p>
-        <div class="scan-prog" id="dp-prog" hidden><div class="bar"><i id="dp-bar"></i></div><span id="dp-step"></span></div>
-        <div id="dp-out"></div>
-      </div>
-
-      <div class="panel trash-panel">
-        <div>
-          <h2>Corbeille</h2>
-          <p class="hint">Ce qu'Auspex jette arrive ici : rien n'est perdu tant qu'elle n'est pas vidée (clic droit → Remettre dans le Finder). La place ne se libère vraiment qu'au vidage.</p>
-        </div>
-        <button class="danger" id="empty-trash">Vider la Corbeille…</button>
       </div>
 
       <div class="selbar" id="selbar" hidden>

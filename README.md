@@ -63,7 +63,7 @@ Le code d'un widget WidgetKit est dans `app/widget/`. Signé « ad hoc », sans 
 Voir [SECURITY.md](SECURITY.md) : serveur limité à 127.0.0.1 avec jeton secret jamais servi par le réseau, Corbeille plutôt que suppression, commandes fixes, Touch ID.
 
 ## Limites
-- La mémoire par appli vient de `ps` (approximative : une partie est partagée).
+- La mémoire par appli est celle du Moniteur d'activité, compression comprise. macOS la cache pour ses propres processus : ils sont marqués « ≥ ».
 - Les watts sont mesurés côté câble, après le chargeur : un wattmètre placé avant le chargeur affiche davantage (pertes du chargeur).
 - Un seul Auspex à la fois par Mac (port 8765).
 - Données locales : historique et bilan dans `~/Library/Logs/Auspex`, réglages dans `~/Library/Application Support/Auspex`. Rien n'est envoyé ailleurs.

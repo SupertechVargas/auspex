@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [ -x src/bin/macmon ] || ./scripts/get-macmon.sh
 APP="${APP:-$HOME/Applications/Auspex.app}"
-VERSION="6.0"
+VERSION="6.1"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 swiftc -O -target arm64-apple-macos13.0 -o "$TMP/Auspex" app/main.swift
 # Lecteur SMART du SSD (interface NVMe d'Apple, sans droits administrateur)

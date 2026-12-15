@@ -14,6 +14,7 @@ Règles de sécurité appliquées ici (pas seulement dans l'interface) :
 """
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import stat
@@ -46,8 +47,11 @@ DEV_CACHES = [
     ("Library/iTunes/iPhone Software Updates", "Mises à jour d'iPhone (.ipsw)", "Retéléchargées par le Finder si besoin."),
 ]
 INSTALLER_EXT = {".dmg", ".pkg", ".iso", ".xip", ".mpkg"}
-BIG_FILE_MIN = 300 * 1024**2
-BIG_FILE_ROOTS = ["Downloads", "Desktop", "Documents", "Movies", "Music", "Pictures"]
+BIG_FILE_MIN = 100 * 1024**2
+BIG_SKIP = {HOME / "Library", HOME / "Applications"}     # mesurés à part
+# Caches des applis Electron et Chromium, rangés hors de Library/Caches : recréés au lancement.
+APP_CACHE_DIRS = ("Cache", "Cache.noindex", "Code Cache", "GPUCache", "CachedData")
+WALLPAPERS = HOME / "Library/Application Support/com.apple.wallpaper/aerials/videos"
 SKIP_BUNDLES = (".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".fcpbundle", ".imovielibrary")
 OLD_DOWNLOAD_DAYS = 90
 UNUSED_APP_DAYS = 60
@@ -60,6 +64,16 @@ MAP_HOME = [("Desktop", "Bureau"), ("Documents", "Documents"), ("Downloads", "T�
             ("Movies", "Films"), ("Music", "Musique"), ("Pictures", "Images"), ("Applications", "Applications (perso)")]
 MAP_LIBRARY = [("Library/Application Support", "Données des applis"), ("Library/Caches", "Caches"),
                ("Library/Logs", "Journaux"), ("Library/Developer", "Outils de développement")]
+
+
+# Rangés par macOS sur le volume de données : mesurés pour information, jamais proposés.
+SYSTEM_DIRS = [("/System/Volumes/Data/System/Library/AssetsV2", "Siri, dictée et modèles d'Apple"),
+               ("/private/var", "Fichiers de travail de macOS"), ("/Library", "Bibliothèque commune")]
+# Lus seulement si tu as donné l'« Accès complet au disque » à Auspex.
+PRIVATE_DIRS = [(".Trash", "Corbeille"), ("Pictures/Photos Library.photoslibrary", "Photothèque"),
+                ("Library/Messages", "Messages"), ("Library/Mail", "Mail"), ("Library/Containers", "Applis en bac à sable"),
+                ("Library/Group Containers", "Données partagées des applis")]
+KEEP_LOGS = {"DiagnosticReports", "Auspex", "CrashReporter"}        # utiles au Diagnostic : jamais touchés
 
 
 # --------------------------------------------------------------------------
@@ -196,20 +210,40 @@ class Scanner:
         items: dict[str, dict] = {}
         cats = []
         try:
-            running_bundles = {a.get("id") for a in list_gui_apps()}
+            gui = list_gui_apps()
+            running = {str(v).lower() for a in gui for v in (a.get("id"), a.get("name")) if v}
             # 1. Caches des applications
             self._set("Caches des applications", 0.05)
-            caches = self._children(items, HOME / "Library/Caches", time.time() + 20)
+            caches = [c for c in self._children(items, HOME / "Library/Caches", time.time() + 20)
+                      if not c["name"].startswith("com.apple.") and "auspex" not in c["name"].lower()]
+            try:
+                support = [p for p in (HOME / "Library/Application Support").iterdir() if not p.is_symlink()]
+            except OSError:
+                support = []
+            for p in support:
+                for d in APP_CACHE_DIRS:
+                    size = tree_size(p / d, time.time() + 5) if (p / d).is_dir() else 0
+                    if size >= 1024 * 1024:
+                        caches.append(self._item(items, p / d, f"{p.name} · {d}", size, True))
             for c in caches:
-                if c["name"] in running_bundles:
-                    c["note"] = "Appli ouverte : quitte-la avant pour un effet complet."
+                owner = c["name"].split(" · ")[0].lower()
+                if any(owner == r or owner.startswith(r + ".") for r in running):
+                    c["note"], c["trashable"] = "Appli ouverte : quitte-la, puis relance l'analyse.", False
+                    items[c["id"]]["trashable"] = False
+            # Vidéos de fond d'écran téléchargées par macOS
+            walls = self._children(items, WALLPAPERS, time.time() + 5)
+            for w in walls:
+                w["name"] = "Vidéo de fond d'écran"
+                w["note"] = "macOS la retélécharge si ce fond animé est encore choisi."
+            cats.append({"key": "wallpapers", "title": "Fonds d'écran animés", "icon": "image", "desc": "", "items": walls})
             cats.append({"key": "caches", "title": "Caches des applications", "icon": "layers",
                          "desc": "Fichiers temporaires que les applis recréent au besoin. Sans risque, "
                                  "mais la place se reprend petit à petit.",
                          "items": caches})
             # 2. Journaux
             self._set("Journaux", 0.25)
-            logs = self._children(items, HOME / "Library/Logs", time.time() + 10, min_size=100 * 1024)
+            logs = [i for i in self._children(items, HOME / "Library/Logs", time.time() + 10)
+                    if i["name"] not in KEEP_LOGS]
             cats.append({"key": "logs", "title": "Journaux (logs)", "icon": "doc",
                          "desc": "Historiques d'erreurs et d'activité des applis. Sans risque.",
                          "items": logs})
@@ -242,29 +276,28 @@ class Scanner:
                          "desc": "Paquets Python, npm, modèles d'IA… téléchargés une fois et gardés en réserve.",
                          "items": dev})
             # 5. Gros fichiers
-            self._set("Gros fichiers (> 300 Mo)", 0.6)
+            self._set("Gros fichiers (> 100 Mo)", 0.6)
             big = []
             deadline = time.time() + 25
-            for r in BIG_FILE_ROOTS:
-                root = HOME / r
-                for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: None):
-                    if time.time() > deadline:
-                        break
-                    dirnames[:] = [d for d in dirnames if not d.startswith(".") and not d.endswith(SKIP_BUNDLES)]
-                    for f in filenames:
-                        p = Path(dirpath) / f
-                        try:
-                            st = os.lstat(p)
-                        except OSError:
-                            continue
-                        if stat.S_ISREG(st.st_mode) and st.st_blocks * 512 >= BIG_FILE_MIN:
-                            if p.suffix.lower() in INSTALLER_EXT and p.parent == dl:
-                                continue  # déjà dans « Installateurs »
-                            big.append(self._item(items, p, f, st.st_blocks * 512, True,
-                                                  "Fichier personnel : vérifie avant de le jeter."))
+            for dirpath, dirnames, filenames in os.walk(HOME, onerror=lambda e: None):
+                if time.time() > deadline:
+                    break
+                dirnames[:] = [d for d in dirnames if not d.startswith(".") and not d.endswith(SKIP_BUNDLES)
+                               and Path(dirpath) / d not in BIG_SKIP]
+                for f in filenames:
+                    p = Path(dirpath) / f
+                    try:
+                        st = os.lstat(p)
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(st.st_mode) and st.st_blocks * 512 >= BIG_FILE_MIN:
+                        if p.suffix.lower() in INSTALLER_EXT and p.parent == dl:
+                            continue  # déjà dans « Installateurs »
+                        big.append(self._item(items, p, f, st.st_blocks * 512, True,
+                                              "Fichier personnel : vérifie avant de le jeter."))
             big.sort(key=lambda x: -x["size"])
             cats.append({"key": "big", "title": "Gros fichiers personnels", "icon": "file",
-                         "desc": "Fichiers de plus de 300 Mo dans tes dossiers. À trier toi-même.",
+                         "desc": "Fichiers de plus de 100 Mo dans ton dossier personnel. À trier toi-même.",
                          "items": big[:30]})
             # 5 bis. Vieux téléchargements et anciennes captures d'écran
             self._set("Vieux téléchargements", 0.7)
@@ -331,7 +364,7 @@ class Scanner:
                 except OSError:
                     continue
                 for p in entries:
-                    if p.is_symlink():
+                    if p.is_symlink() or p in WALLPAPERS.parents:
                         continue
                     size = tree_size(p, time.time() + 6)
                     if size >= 200 * 1024**2:
@@ -342,7 +375,19 @@ class Scanner:
                          "desc": "Ce que les applis stockent (jeux, IA, messageries). Affiché pour information : "
                                  "Auspex ne les supprime pas, car l'appli pourrait ne plus marcher.",
                          "items": asup[:15]})
+            self._set("Doublons", 0.85)
+            import dupes
+            finder = dupes.DupeFinder()
+            finder._run()
+            cats.append({"key": "dupes", "title": "Doublons", "icon": "file", "desc": "",
+                         "items": self._merge_dupes(items, cats, finder.status()["groups"])})
             for c in cats:
+                for i in c["items"]:
+                    recent = c["key"] == "installers" and now - (i["mtime"] or now) < 7 * 86400
+                    if recent:
+                        i["note"] = "Téléchargé il y a moins de 7 jours : garde-le si tu ne l'as pas encore installé."
+                    i["safe"] = i["trashable"] and not recent and (c["key"] in ("caches", "logs", "installers")
+                                                    or c["key"] == "dev" and "huggingface" not in i["path"])
                 c["total"] = sum(i["size"] for i in c["items"] if i["trashable"])
                 c["total_all"] = sum(i["size"] for i in c["items"])
             # 7. Carte : où va la place (lecture seule)
@@ -354,8 +399,16 @@ class Scanner:
                     fmap.append({"label": label, "path": "~/" + rel, "size": tree_size(pth, time.time() + 15)})
             fmap.append({"label": "Applications (toutes)", "path": "/Applications",
                          "size": tree_size(Path("/Applications"), time.time() + 15)})
+            for path, label in SYSTEM_DIRS:
+                fmap.append({"label": label, "path": path, "size": tree_size(Path(path), time.time() + 15)})
+            full = full_disk_access()
+            if full:
+                for rel, label in PRIVATE_DIRS:
+                    size = tree_size(HOME / rel, time.time() + 15)
+                    if size:
+                        fmap.append({"label": label, "path": "~/" + rel, "size": size})
             fmap.sort(key=lambda x: -x["size"])
-            result = {"ts": time.time(), "categories": cats, "map": fmap}
+            result = {"ts": time.time(), "categories": cats, "map": fmap, "full_access": full}
             with self.lock:
                 self.items, self.result = items, result
             self._set("Terminé", 1.0)
@@ -364,6 +417,26 @@ class Scanner:
         finally:
             with self.lock:
                 self.running = False
+
+    def _merge_dupes(self, items: dict, cats: list, groups: list) -> list:
+        """Ajoute les copies en trop à la liste unique. La copie gardée n'y figure jamais, ni seule ni dans un
+        dossier proposé : même en cochant tout, il reste un exemplaire de chaque fichier."""
+        out = []
+        for g in groups:
+            files = [f["path"] for f in g["files"]]
+            listed = {i["path"] for c in cats for i in c["items"] if i["trashable"]}
+            if any(f.startswith(p + "/") for f in files for p in listed):
+                continue
+            for c in cats:
+                for i in [i for i in c["items"] if i["path"] in files]:
+                    items.pop(i["id"], None)
+                    c["items"].remove(i)
+            keep = next(f["path"] for f in g["files"] if f["keep"])
+            for f in g["files"]:
+                if not f["keep"]:
+                    p = Path(f["path"].replace("~", str(HOME), 1))
+                    out.append(self._item(items, p, f["name"], g["size"], True, f"Copie identique gardée : {keep}"))
+        return out
 
     # ------------------------------------------------------------------
     def resolve(self, iid: str, need_trashable: bool) -> Path | None:
@@ -383,6 +456,17 @@ class Scanner:
                     c["items"] = [x for x in c["items"] if x["id"] not in ids]
                     c["total"] = sum(i["size"] for i in c["items"] if i["trashable"])
                     c["total_all"] = sum(i["size"] for i in c["items"])
+
+
+def full_disk_access() -> bool:
+    """Auspex a-t-il l'« Accès complet au disque » ? La Corbeille est illisible sans lui. Ne déclenche aucune demande."""
+    try:
+        os.listdir(HOME / ".Trash")
+        return True
+    except PermissionError:
+        return False
+    except OSError:
+        return True
 
 
 def safe_target(p: Path) -> bool:
@@ -494,7 +578,20 @@ def list_gui_apps() -> list[dict]:
     return data
 
 
+_proc = ctypes.CDLL("/usr/lib/libproc.dylib") if os.path.exists("/usr/lib/system") else None
+
+
+def footprint(pid: int) -> int | None:
+    """Mémoire réelle d'un processus, compressée comprise : le chiffre du Moniteur d'activité (ri_phys_footprint).
+    None si macOS refuse (processus du système ou d'un autre compte)."""
+    buf = (ctypes.c_uint64 * 64)()
+    if _proc is None or _proc.proc_pid_rusage(pid, 0, ctypes.byref(buf)) != 0:
+        return None
+    return buf[9]      # uuid (2 mots), puis 7 compteurs, puis ri_phys_footprint
+
+
 def ps_table() -> list[dict]:
+    """« rss » : mémoire réelle ; à défaut (« exact » faux) celle de ps, qui oublie la mémoire compressée."""
     out = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,uid=,rss=,%cpu=,comm="],
                          capture_output=True, text=True, timeout=10).stdout
     rows = []
@@ -503,8 +600,9 @@ def ps_table() -> list[dict]:
         if len(parts) < 6:
             continue
         try:
+            real = footprint(int(parts[0]))
             rows.append({"pid": int(parts[0]), "ppid": int(parts[1]), "uid": int(parts[2]),
-                         "rss": int(parts[3]) * 1024, "cpu": float(parts[4].replace(",", ".")),
+                         "rss": real or int(parts[3]) * 1024, "exact": bool(real), "cpu": float(parts[4].replace(",", ".")),
                          "cmd": parts[5]})
         except ValueError:
             continue
@@ -536,7 +634,7 @@ def apps_and_procs() -> dict:
     apps.sort(key=lambda x: -x["rss"])
     top = sorted(rows, key=lambda r: -r["rss"])[:12]
     procs = [{"pid": r["pid"], "name": Path(r["cmd"]).name, "rss": r["rss"], "cpu": r["cpu"],
-              "mine": r["uid"] == uid} for r in top]
+              "mine": r["uid"] == uid, "exact": r["exact"]} for r in top]
     top_cpu = sorted(rows, key=lambda r: -r["cpu"])[:8]
     cpu = [{"pid": r["pid"], "name": Path(r["cmd"]).name, "cpu": r["cpu"], "rss": r["rss"]} for r in top_cpu]
     return {"apps": apps, "procs": procs, "cpu": cpu, "ts": time.time()}
@@ -775,11 +873,11 @@ def startup_items() -> list[dict]:
 # Ce qui rend vraiment de la fluidité sur un Mac 8 Go : fermer les applis lourdes qu'on n'utilise
 # pas (leur mémoire est rendue tout de suite). La purge ne vide que le cache disque : gain
 # visible mais temporaire, macOS le reremplit. Les deux sont mesurés avant/après.
-BOOST_MIN_RSS = 300 * 1024 ** 2   # 300 Mo
+BOOST_MIN_RSS = 150 * 1024 ** 2   # 150 Mo
 
 
 def boost_candidates() -> list[dict]:
-    """Applis lourdes et au repos : pas au premier plan, moins de 2 % de processeur, plus de 300 Mo."""
+    """Applis lourdes et au repos : pas au premier plan, moins de 2 % de processeur, plus de 150 Mo."""
     _apps_cache["ts"] = 0
     out = []
     for a in apps_and_procs()["apps"]:

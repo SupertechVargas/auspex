@@ -172,7 +172,7 @@
     "Pression avant": "Pressure before", "Pression après": "Pressure after",
     "Vider aussi le cache disque (purge)": "Also clear the disk cache (purge)", "Demande ton mot de passe dans une fenêtre de macOS.": "Asks for your password in a macOS window.",
     "Rien n'est coché d'office. L'appli se ferme normalement : elle peut demander d'enregistrer.": "Nothing is ticked by default. The app quits normally: it may ask you to save.",
-    "Aucune appli de plus de 300 Mo en arrière-plan : rien à fermer.": "No app over 300 MB in the background: nothing to close.",
+    "Aucune appli de plus de 150 Mo en arrière-plan : rien à fermer.": "No app over 150 MB in the background: nothing to close.",
     // demandes Touch ID et accès
     "mettre des fichiers à la Corbeille": "move files to the Trash", "vider la Corbeille": "empty the Trash", "fermer une appli": "quit an app",
     "désinstaller une appli": "uninstall an app", "lancer un outil de maintenance": "run a maintenance tool", "vider le cache disque": "clear the disk cache",

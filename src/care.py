@@ -158,7 +158,7 @@ class FolderWatch:
 # ---------------------------------------------------------------- nettoyage sans risque
 _clean_lock = threading.Lock()
 _clean_items: dict[str, Path] = {}
-KEEP_LOGS = {"DiagnosticReports", "Auspex", "CrashReporter"}        # utiles au Diagnostic : jamais touchés
+KEEP_LOGS = actions.KEEP_LOGS
 DEV_SAFE = {".cache/uv", ".cache/pip", "Library/Caches/pip", ".npm/_cacache", "Library/Caches/Yarn",
             "Library/Developer/Xcode/DerivedData", "Library/Developer/CoreSimulator/Caches", ".gradle/caches",
             ".cargo/registry/cache", "Library/Developer/Xcode/iOS DeviceSupport",

@@ -124,12 +124,11 @@ const SENSITIVE = {
   "/api/trash": "mettre des fichiers à la Corbeille", "/api/empty-trash": "vider la Corbeille",
   "/api/quit-app": "fermer une appli", "/api/uninstall": "désinstaller une appli",
   "/api/tool": "lancer un outil de maintenance", "/api/purge": "vider le cache disque",
-  "/api/dupes/trash": "mettre des fichiers à la Corbeille",
   "/api/boost": "fermer des applis et libérer de la mémoire", "/api/lowpower": "changer le mode Économie d'énergie",
   "/api/settings": "modifier les réglages d'Auspex",
   "/api/startup/toggle": "changer ce qui démarre tout seul", "/api/tabs/close": "fermer un onglet",
   "/api/history/export": "exporter ton historique", "/api/shutdown": "arrêter Auspex",
-  "/api/leftovers/trash": "mettre des restes d'applis à la Corbeille", "/api/clean/run": "nettoyer le disque",
+  "/api/leftovers/trash": "mettre des restes d'applis à la Corbeille",
   "/api/restart": "redémarrer le Mac", "/api/icloud/evict": "libérer de la place iCloud sur le Mac",
 };
 async function post(path, body = {}) {
@@ -597,7 +596,7 @@ function renderVerdict() {
   // conseils
   const todo = [];
   if (cand.length) todo.push({ t: T(`Fermer ${cand.length} appli${cand.length > 1 ? "s" : ""} qui ne servent pas (${cand.slice(0, 3).map(a => a.name).join(", ")}${cand.length > 3 ? "…" : ""})`, `Quit ${cand.length} unused app${cand.length > 1 ? "s" : ""} (${cand.slice(0, 3).map(a => a.name).join(", ")}${cand.length > 3 ? "…" : ""})`),
-    s: T(`Gain réel d'environ ${fmtBytes(gain)}, rendu tout de suite.`, `Real gain of about ${fmtBytes(gain)}, freed right away.`), btn: `<button class="primary small" data-memclean>${T("Libérer", "Free up")}</button>` });
+    s: T(`Jusqu'à ${fmtBytes(gain)} : souvent moins, car une partie est déjà compressée. Le gain mesuré s'affiche après.`, `Up to ${fmtBytes(gain)}: often less, as part of it is already compressed. The measured gain shows afterwards.`), btn: `<button class="primary small" data-memclean>${T("Libérer", "Free up")}</button>` });
   for (const a of st.leaking) todo.push({ t: T(`Redémarrer ${a.name} : sa mémoire grossit sans arrêt`, `Restart ${a.name}: its memory keeps growing`),
     s: T("La quitter puis la rouvrir rend toute la mémoire accumulée.", "Quitting and reopening it gives back all the memory it built up."), btn: `<button class="ghost small" data-mquit="${a.pid}">${T("Quitter", "Quit")}</button>` });
   if (st.level !== "ok") { const big = st.apps.filter(a => a.quittable).sort((a, b) => b.rss - a.rss)[0];
@@ -1031,7 +1030,7 @@ function show(v) {
   if (v === "history") loadHistory();
   if (v === "diag") loadDiag();
   if (v === "checkup") { loadCheckup(); loadProtection(); }
-  if (v === "storage") { loadDupes(); loadICloud(); loadCare(); }
+  if (v === "storage") { loadICloud(); loadCare(); }
   if (v === "settings") { loadSettings(); loadCost(); }
   if (v === "overview" && last) Auspex.update(last);
 }
@@ -1285,17 +1284,17 @@ function renderApps(r) {
       ? `<button class="danger small" data-force="${a.pid}">Forcer</button>`
       : `<button class="ghost small" data-quit="${a.pid}" ${pendingQuit.has(a.pid) ? "disabled" : ""}>${pendingQuit.has(a.pid) ? "Fermeture…" : "Quitter"}</button>`;
     const tag = a.active ? `<span class="tag front">${T("au premier plan", "in front")}</span>`
-      : a.cpu < 1 && a.rss >= 250 * 1024 ** 2 ? `<span class="tag idle">${T("endormie", "idle")}</span>` : "";
+      : a.cpu < 1 && a.rss >= 150 * 1024 ** 2 ? `<span class="tag idle">${T("endormie", "idle")}</span>` : "";
     return `<div class="app"><div class="nm">${esc(a.name)}${tag}<small>${T(`${nf(100 * a.rss / total)} % de la RAM · ${a.nproc} processus`, `${nf(100 * a.rss / total)}% of RAM · ${a.nproc} process${a.nproc > 1 ? "es" : ""}`)}${a.web_rss > 50 * 1024 ** 2 ? T(` · dont ${fmtBytes(a.web_rss)} de pages web`, ` · ${fmtBytes(a.web_rss)} of it web pages`) : ""}</small></div>
       <div class="mbar"><i style="width:${100 * a.rss / max}%"></i></div>
       <div class="num"><b>${fmtBytes(a.rss)}</b></div><div class="num cpu">${nf(a.cpu)} % CPU</div>${btn}</div>`;
   }).join("") : `<p class="empty">Aucune appli ouverte.</p>`;
-  idleApps = r.apps.filter(a => a.quittable && !a.active && a.cpu < 1 && a.rss >= 250 * 1024 ** 2);
+  idleApps = r.apps.filter(a => a.quittable && !a.active && a.cpu < 1 && a.rss >= 150 * 1024 ** 2);
   const ib = $("#apps-idle");
   ib.hidden = !idleApps.length;
   ib.txt = T(`Fermer les applis endormies (${idleApps.length}, ${fmtBytes(idleApps.reduce((t, a) => t + a.rss, 0))})…`,
     `Quit idle apps (${idleApps.length}, ${fmtBytes(idleApps.reduce((t, a) => t + a.rss, 0))})…`);
-  $("#procs").innerHTML = r.procs.map(p => `<div class="proc"><span title="${esc(p.name)}">${esc(p.name)}</span><b>${fmtBytes(p.rss)}</b></div>`).join("");
+  $("#procs").innerHTML = r.procs.map(p => `<div class="proc"><span title="${esc(p.name)}">${esc(p.name)}</span><b${p.exact ? "" : ` title="${T("Au moins : macOS cache la mémoire compressée de ce processus", "At least: macOS hides this process's compressed memory")}"`}>${p.exact ? "" : "≥ "}${fmtBytes(p.rss)}</b></div>`).join("");
   $$("[data-quit]").forEach(b => b.addEventListener("click", () => quitApp(r.apps.find(a => a.pid === +b.dataset.quit), false)));
   $$("[data-force]").forEach(b => b.addEventListener("click", () => quitApp(r.apps.find(a => a.pid === +b.dataset.force), true)));
 }
@@ -1303,7 +1302,7 @@ async function quitApp(a, force) {
   if (!a) return;
   const ok = await modal(force ? `Forcer ${a.name} à quitter ?` : `Quitter ${a.name} ?`,
     force ? `<p>${esc(a.name)} ne s'est pas fermée. Forcer la fermeture <b>perd tout travail non enregistré</b> dans cette appli.</p>`
-          : `<p>Libère environ <b>${fmtBytes(a.rss)}</b> de mémoire (valeur approximative : une partie est partagée avec macOS).</p><p>L'appli peut te demander d'enregistrer avant de se fermer.</p>`,
+          : `<p>Utilise <b>${fmtBytes(a.rss)}</b> de mémoire, comme dans le Moniteur d'activité. Le gain réel est souvent plus petit (une partie est déjà compressée).</p><p>L'appli peut te demander d'enregistrer avant de se fermer.</p>`,
     [{ label: "Annuler", value: false }, { label: force ? "Forcer à quitter" : "Quitter", value: true, cls: force ? "danger" : "primary" }]);
   if (!ok) return;
   const before = last ? last.mem.used : null;
@@ -1312,7 +1311,7 @@ async function quitApp(a, force) {
   if (r.ok) {
     pendingQuit.set(a.pid, Date.now());
     setTimeout(() => { if (last && before != null) { const freed = before - last.mem.used;
-      if (freed > 50 * 1024 ** 2) toast(`Mémoire libérée : <span class="freed">${fmtBytes(freed)}</span>`, "ok"); } }, 4000);
+      if (freed > 20 * 1024 ** 2) toast(`Mémoire libérée : <span class="freed">${fmtBytes(freed)}</span>`, "ok"); } }, 4000);
   }
   loadApps();
 }
@@ -1370,30 +1369,23 @@ async function startScan() {
 }
 $("#scan-btn").addEventListener("click", startScan);
 function renderCats() {
-  const box = $("#cats");
-  const open = new Set($$(".cat.open", box).map(c => c.dataset.cat));
-  for (const c of scanData.categories) c.total_all = c.items.reduce((a, i) => a + i.size, 0);
-  const maxItem = Math.max(1, ...scanData.categories.flatMap(c => c.items.map(i => i.size)));
-  box.innerHTML = scanData.categories.map(c => `
-    <div class="cat${open.has(c.key) ? " open" : ""}" data-cat="${c.key}">
-      <button class="cat-head" aria-expanded="${open.has(c.key)}">
-        <span class="cat-ico"><svg viewBox="0 0 24 24"><path d="${ICONS[c.icon] || ICONS.file}"/></svg></span>
-        <span class="cat-title"><b>${esc(c.title)}</b><span>${esc(c.desc)}</span></span>
-        <span class="cat-size">${c.items.length ? fmtBytes(c.total_all) : "rien"}</span>
-        <svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
-      </button>
-      <div class="cat-body">
-        ${c.items.some(i => i.trashable) ? `<div class="cat-tools"><button class="ghost small" data-all="${c.key}">Tout sélectionner</button></div>` : ""}
-        ${c.items.length ? c.items.map(i => `
-          <label class="item" data-id="${i.id}">
-            ${i.trashable ? `<input type="checkbox" data-sel="${i.id}">` : `<span></span>`}
-            <span class="nm"><b>${esc(i.name)}</b><small>${esc(i.path)}${i.note ? ` · <span class="note">${esc(i.note)}</span>` : ""}</small></span>
-            <span class="mbar"><i style="width:${Math.max(1, 100 * i.size / maxItem)}%"></i></span>
-            <span class="sz">${fmtBytes(i.size)}</span>
-            <span class="act"><button class="linkbtn" data-reveal="${i.id}">Afficher</button></span>
-          </label>`).join("") : `<p class="empty">Rien à signaler ici.</p>`}
-      </div>
-    </div>`).join("");
+  // Une seule liste, du plus gros au plus petit ; ce qui se gère ailleurs est replié dessous.
+  const box = $("#cats"), all = scanData.categories.flatMap(c => c.items.map(i => ({ ...i, cat: c.title }))).sort((a, b) => b.size - a.size);
+  const mine = all.filter(i => i.trashable), info = all.filter(i => !i.trashable), maxItem = Math.max(1, ...all.map(i => i.size));
+  const sum = l => l.reduce((t, i) => t + i.size, 0), safe = mine.filter(i => i.safe), wasOpen = !!$("#cats details[open]");
+  const row = i => `
+    <label class="item" data-id="${i.id}">
+      ${i.trashable ? `<input type="checkbox" data-sel="${i.id}" ${sel.has(i.id) ? "checked" : ""}>` : `<span></span>`}
+      <span class="nm"><b>${esc(i.name)}</b><small>${esc(i.cat)} · ${esc(i.path)}${i.note ? ` · <span class="note">${esc(i.note)}</span>` : ""}</small></span>
+      <span class="mbar"><i style="width:${Math.max(1, 100 * i.size / maxItem)}%"></i></span>
+      <span class="sz">${fmtBytes(i.size)}</span>
+      <span class="act"><button class="linkbtn" data-reveal="${i.id}">${T("Afficher", "Show")}</button></span>
+    </label>`;
+  box.innerHTML = `<div class="panel"><div class="panel-head"><h2>${T("Ce que tu peux récupérer", "What you can get back")} · ${fmtBytes(sum(mine))}</h2>
+      ${safe.length ? `<button class="ghost small" id="sel-safe">${T("Cocher le sans-risque", "Tick the safe ones")} (${fmtBytes(sum(safe))})</button>` : ""}</div>
+      <p class="hint">${T("Rien n'est coché d'office. Ce que tu coches part à la Corbeille, après ta confirmation.", "Nothing is ticked for you. What you tick goes to the Trash, after you confirm.")}</p>
+      ${mine.map(row).join("") || `<p class="empty">${T("Rien à récupérer : ton stockage est propre.", "Nothing to get back: your storage is clean.")}</p>`}</div>
+    ${info.length ? `<details class="panel fold" ${wasOpen ? "open" : ""}><summary><h2>${T("À gérer autrement", "To handle elsewhere")} · ${fmtBytes(sum(info))}</h2></summary>${info.map(row).join("")}</details>` : ""}`;
   const fm = (scanData.map || []).filter(x => x.size >= 1024 ** 2);
   const dataVol = last && last.inv && last.inv.volumes && last.inv.volumes.volumes.find(x => x.role === "Data");
   const rest = dataVol ? dataVol.used - fm.reduce((t, x) => t + x.size, 0) : 0;
@@ -1403,15 +1395,12 @@ function renderCats() {
   const fmax = Math.max(1, ...fm.map(x => x.size));
   $("#fmap").innerHTML = fm.map(x => `<div class="fmap-row${/^(~\/|\/Applications)/.test(x.path) ? " fm-dir" : ""}" ${/^(~\/|\/Applications)/.test(x.path) ? `data-fpath="${esc(x.path)}"` : ""}><span>${esc(x.label)}<small>${esc(x.path)}</small></span>
     <div class="bar"><i style="width:${100 * x.size / fmax}%"></i></div><b>${fmtBytes(x.size)}</b></div>`).join("");
-  $$(".cat-head", box).forEach(h => h.addEventListener("click", () => {
-    const c = h.parentElement; c.classList.toggle("open"); h.setAttribute("aria-expanded", c.classList.contains("open")); }));
+  $("#access").hidden = !!scanData.full_access;
+  $("#access-txt").txt = T(`macOS protège Photos, Messages, Mail, la Corbeille et une partie de ses propres fichiers${rest > 1e9 ? ` : environ ${fmtBytes(rest)} non détaillés` : ""}. Pour mesurer les tiens, active Auspex dans « Accès complet au disque », puis rouvre-le. C'est facultatif : Auspex ne supprime rien dans ces dossiers.`,
+    `macOS protects Photos, Messages, Mail, the Trash and some of its own files${rest > 1e9 ? `: about ${fmtBytes(rest)} not itemised` : ""}. To measure yours, turn Auspex on in “Full Disk Access”, then reopen it. Optional: Auspex deletes nothing in those folders.`);
   $$("[data-sel]", box).forEach(cb => cb.addEventListener("change", () => {
     const it = findItem(cb.dataset.sel); cb.checked ? sel.set(it.id, it) : sel.delete(it.id); updateSel(); }));
-  $$("[data-all]", box).forEach(b => b.addEventListener("click", () => {
-    const c = scanData.categories.find(x => x.key === b.dataset.all);
-    const all = c.items.filter(i => i.trashable).every(i => sel.has(i.id));
-    c.items.filter(i => i.trashable).forEach(i => { all ? sel.delete(i.id) : sel.set(i.id, i); const cb = $(`[data-sel="${i.id}"]`); if (cb) cb.checked = !all; });
-    b.txt = all ? "Tout sélectionner" : "Tout désélectionner"; updateSel(); }));
+  if (safe.length) $("#sel-safe").addEventListener("click", () => { safe.forEach(i => sel.set(i.id, i)); $$("[data-sel]", box).forEach(c => c.checked = sel.has(c.dataset.sel)); updateSel(); });
   $$("[data-reveal]", box).forEach(b => b.addEventListener("click", e => { e.preventDefault(); post("/api/reveal", { id: b.dataset.reveal }); }));
   updateSel();
 }
@@ -1424,7 +1413,7 @@ function updateSel() {
 $("#sel-clear").addEventListener("click", () => { sel.clear(); $$("[data-sel]").forEach(c => c.checked = false); updateSel(); });
 $("#sel-trash").addEventListener("click", async () => {
   const items = [...sel.values()], total = items.reduce((a, i) => a + i.size, 0);
-  const personal = items.some(i => scanData.categories.find(c => c.key === "big").items.includes(i));
+  const personal = items.some(i => ["big", "olddl", "shots", "dupes"].some(k => (scanData.categories.find(c => c.key === k) || { items: [] }).items.some(x => x.id === i.id)));
   const ok = await modal(`Mettre ${items.length} élément${items.length > 1 ? "s" : ""} à la Corbeille ?`,
     `<p>Total : <b>${fmtBytes(total)}</b>. Rien n'est effacé : tu peux tout remettre depuis la Corbeille du Finder.</p>
      ${personal ? `<p><b>Attention :</b> la sélection contient des fichiers personnels.</p>` : ""}
@@ -1455,6 +1444,7 @@ $("#empty-trash").addEventListener("click", async () => {
   const b = $("#empty-trash"); b.disabled = true; b.txt = "Vidage…";
   try {
     const r = await post("/api/empty-trash", { confirm: "VIDER" });
+    if (r.ok) { const g = $("#trash-gain"); g.hidden = false; g.txt = T(`Espace libre : ${fmtBytes(r.before, 2)} avant, ${fmtBytes(r.after, 2)} après.`, `Free space: ${fmtBytes(r.before, 2)} before, ${fmtBytes(r.after, 2)} after.`); }
     toast(r.ok ? `${esc(r.msg)} Place récupérée : <span class="freed">${fmtBytes(Math.max(0, r.free_delta))}</span>` : esc(r.msg), r.ok ? "ok" : "err", 9000);
   } finally { b.disabled = false; b.txt = "Vider la Corbeille…"; }
 });
@@ -1773,8 +1763,7 @@ document.addEventListener("click", async e => {
   if (f.kind === "open") { post("/api/open-settings", { pane: f.id }).catch(() => {}); return; }
   if (f.kind === "clean") {
     location.hash = "storage";
-    await loadCare();
-    if (cleanData && cleanData.count) $("#clean-btn").click(); else toast(T("Rien à nettoyer sans risque pour l'instant.", "Nothing safe to clean right now."));
+    if (!$("#scan-btn").disabled) startScan();
     return;
   }
   if (f.kind === "tool") {
@@ -1842,41 +1831,6 @@ $("#ck-report").addEventListener("click", makeReport);
 // réponse de l'app après l'enregistrement du PDF
 window.auspexPdfDone = (ok, name) => { document.body.classList.remove("printing"); toast(ok ? `Rapport enregistré dans Documents : ${esc(name)}` : "Le rapport n'a pas pu être enregistré.", ok ? "ok" : "err", 9000); };
 
-// ---------------------------------------------------------------- doublons et fichiers oubliés
-let dpTimer = null, dpData = null;
-async function loadDupes() {
-  let st; try { st = await getJSON("/api/dupes"); } catch (e) { return; }
-  dpData = st;
-  $("#dp-prog").hidden = !st.running; $("#dp-scan").disabled = st.running;
-  if (st.running) { $("#dp-bar").style.width = (100 * st.progress) + "%"; $("#dp-step").txt = st.phase; clearTimeout(dpTimer); dpTimer = setTimeout(loadDupes, 700); return; }
-  if (!st.done) { $("#dp-out").innerHTML = ""; return; }
-  const g = st.groups || [], o = st.old || [];
-  $("#dp-out").innerHTML = `<p class="hint">${st.scanned} fichiers de plus de 1 Mo examinés en ${nf(st.elapsed, 1)} s${st.partial ? " (analyse arrêtée au bout de 2 min : relance-la pour la suite)" : ""}.</p>`
-    + `<h3 class="sub">Doublons ${g.length ? `· ${fmtBytes(st.waste)} récupérables` : ""}</h3>`
-    + (g.length ? g.map(x => `<div class="dp-group"><div>${esc(x.files[0].name)} · ${fmtBytes(x.size)} × ${x.files.length}</div>
-        ${x.files.map(f => `<label class="dp-file"><input type="checkbox" data-dp="${f.id}" data-g="${x.id}" ${f.keep ? "" : "checked"}>
-          <small>${esc(f.path)}</small>${f.keep ? `<span class="keep">à garder</span>` : `<span class="hint" style="margin:0">${esc(fdt(f.mtime, { day: "numeric", month: "short", year: "numeric" }))}</span>`}</label>`).join("")}</div>`).join("")
-      : `<p class="empty">Aucun doublon.</p>`)
-    + `<h3 class="sub">Gros fichiers oubliés (plus de 100 Mo, ni ouverts ni modifiés depuis 6 mois)</h3>`
-    + (o.length ? o.map(f => `<label class="dp-file"><input type="checkbox" data-dp="${f.id}"><small>${esc(f.path)}</small>
-        <span class="hint" style="margin:0">${fmtBytes(f.size)} · ${esc(fdt(f.last_use, { month: "short", year: "numeric" }))}</span></label>`).join("")
-      : `<p class="empty">Aucun.</p>`)
-    + ((g.length || o.length) ? `<div class="dp-foot"><span class="hint" id="dp-sum"></span><button class="primary" id="dp-trash">Mettre à la Corbeille</button></div>` : "");
-  const sum = () => { const ids = $$("[data-dp]:checked").map(c => c.dataset.dp); const all = [...g.flatMap(x => x.files.map(f => ({ id: f.id, size: x.size }))), ...o.map(f => ({ id: f.id, size: f.size }))];
-    const tot = all.filter(a => ids.includes(a.id)).reduce((t, a) => t + a.size, 0); if ($("#dp-sum")) $("#dp-sum").txt = `${ids.length} fichier(s) · ${fmtBytes(tot)}`; return { ids, tot }; };
-  $$("[data-dp]").forEach(c => c.addEventListener("change", sum)); sum();
-  const btn = $("#dp-trash");
-  if (btn) btn.addEventListener("click", async () => {
-    const { ids, tot } = sum(); if (!ids.length) return;
-    for (const x of g) { const sel = $$(`[data-g="${x.id}"]:checked`).length; if (sel >= x.files.length) { toast(`Garde au moins une copie de « ${esc(x.files[0].name)} ».`, "err"); return; } }
-    const ok = await modal(`Mettre ${ids.length} fichier(s) à la Corbeille ?`,
-      `<p><b>${fmtBytes(tot)}</b> partent dans la Corbeille. Tu peux tout récupérer (clic droit → Remettre) tant qu'elle n'est pas vidée.</p>`,
-      [{ label: "Annuler", value: false }, { label: "Mettre à la Corbeille", value: true, cls: "danger" }]);
-    if (!ok) return;
-    try { const r = await post("/api/dupes/trash", { ids, confirm: "CORBEILLE" }); toast(esc(r.msg), r.ok ? "ok" : "err", 8000); loadDupes(); } catch (e) { /* signalé */ }
-  });
-}
-$("#dp-scan").addEventListener("click", async () => { try { await post("/api/dupes/scan", {}); } catch (e) { return; } $("#dp-prog").hidden = false; setTimeout(loadDupes, 300); });
 
 // ================================================================ Auspex 3.1 : batterie et fluidité, réglages, raccourcis
 let boostInfo = null;
@@ -1897,7 +1851,7 @@ async function openBoost() {
         <span>${esc(c.name)}<small>${c.idle ? "au repos" : `${nf(c.cpu, 1)} % de processeur : elle travaille peut-être`}</small></span>
         <b>${fmtBytes(c.rss)}</b></label>`).join("")}</div>
         <p class="hint">Rien n'est coché d'office. L'appli se ferme normalement : elle peut demander d'enregistrer.</p>`
-      : `<p class="empty">Aucune appli de plus de 300 Mo en arrière-plan : rien à fermer.</p>`}
+      : `<p class="empty">Aucune appli de plus de 150 Mo en arrière-plan : rien à fermer.</p>`}
     <label class="bo-app" style="grid-template-columns:22px 1fr"><input type="checkbox" id="bo-purge"><span>Vider aussi le cache disque (purge)<small>Demande ton mot de passe dans une fenêtre de macOS.</small></span></label>
     <div id="bo-out"></div>
     <h3 class="sub">Batterie</h3>
@@ -2495,12 +2449,7 @@ function sunDraw(title, items) {
 
 
 // ================================================================ entretien de fond (disque, mémoire, coût d'Auspex)
-var cleanData = null;
 async function loadCare() {
-  try { cleanData = await getJSON("/api/clean/preview"); } catch (e) { cleanData = null; }
-  $("#clean-total").txt = cleanData ? fmtBytes(cleanData.total) : "—";
-  $("#clean-btn").disabled = !(cleanData && cleanData.count);
-  $("#clean-btn").txt = cleanData && cleanData.count ? T("Voir et nettoyer", "Review and clean") : T("Rien à nettoyer", "Nothing to clean");
   loadGrowth(); loadSysSpace();
 }
 async function loadGrowth() {
@@ -2548,24 +2497,6 @@ $("#growth-measure").addEventListener("click", async () => {
   await post("/api/growth/measure").catch(() => {});
   setTimeout(loadGrowth, 800);
 });
-$("#clean-btn").addEventListener("click", async () => {
-  if (!cleanData || !cleanData.count) return;
-  const G = { caches: T("Caches d'applis fermées", "Caches of closed apps"), logs: T("Journaux", "Logs"),
-              dev: T("Caches de téléchargement (outils)", "Tool download caches"), installers: T("Installateurs déjà utilisés", "Used installers") };
-  const html = Object.entries(cleanData.groups).filter(([, l]) => l.length).map(([k, l]) =>
-    `<h4 class="cl-h">${G[k]} · ${fmtBytes(l.reduce((t, i) => t + i.size, 0))}</h4>` +
-    l.map(i => `<label class="cl-row"><input type="checkbox" data-cl="${esc(i.id)}" checked><span>${esc(i.name)}${i.note ? ` <small>${esc(i.note)}</small>` : ""}</span><b>${fmtBytes(i.size)}</b></label>`).join("")).join("")
-    + `<p class="hint">${T("Tout part à la Corbeille. Les applis recréent leurs caches au besoin.", "Everything goes to the Trash. Apps rebuild their caches as needed.")}</p>`;
-  const ok = await modal(T(`Nettoyer ${fmtBytes(cleanData.total)} sans risque ?`, `Clean ${fmtBytes(cleanData.total)} safely?`), html,
-    [{ label: T("Annuler", "Cancel"), value: false }, { label: T("Mettre à la Corbeille", "Move to Trash"), value: true, cls: "primary" }]);
-  if (!ok) return;
-  const ids = $$("[data-cl]").filter(c => c.checked).map(c => c.dataset.cl);
-  let r; try { r = await post("/api/clean/run", { ids }); } catch (e) { return; }
-  toast(r.ok ? T(`${fmtBytes(r.freed)} mis à la Corbeille. Vide-la quand tu veux pour récupérer la place.`, `${fmtBytes(r.freed)} moved to the Trash. Empty it to get the space back.`)
-             : T("Rien n'a pu être nettoyé.", "Nothing could be cleaned."), r.ok ? "ok" : "err", 8000);
-  loadCare();
-});
-
 // ---- mémoire gaspillée
 async function loadWaste() {
   let r; try { r = await getJSON("/api/ram-waste"); } catch (e) { $("#waste").innerHTML = `<p class="empty">${T("Lecture impossible.", "Could not read.")}</p>`; return; }

@@ -64,7 +64,6 @@ import extras  # noqa: E402
 import pace  # noqa: E402
 import care  # noqa: E402
 import hmac  # noqa: E402
-import dupes  # noqa: E402
 import history  # noqa: E402
 import errlog  # noqa: E402
 
@@ -72,7 +71,7 @@ STARTED = time.time()
 import settings  # noqa: E402
 
 IS_MAC = sys.platform == "darwin"
-VERSION = "6.0"
+VERSION = "6.1"
 
 DEFAULT_CONFIG = {
     "interval_ms": 1000,
@@ -993,8 +992,6 @@ def make_handler(hub: Hub, ctx: dict):
                 d["energy"] = h.energy_top(24) if h else {"samples": 0, "items": []}
                 d["energy7"] = h.energy_top(24 * 7) if h else {"samples": 0, "items": []}
                 self._json(d)
-            elif path == "/api/dupes":
-                self._json(ctx["dupes"].status())
             elif path == "/api/checkup":
                 self._json(ctx["checkup"].status())
             elif path == "/api/report":
@@ -1040,8 +1037,6 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json(ctx["folders"].report())
             elif path == "/api/system-space":
                 self._json(care.system_space(ctx["folders"]))
-            elif path == "/api/clean/preview":
-                self._json(care.safe_clean_preview())
             elif path == "/api/ram-waste":
                 latest = ctx["latest"]() or {}
                 self._json(care.ram_waste(latest, ((latest.get("inv") or {}).get("growing")) or []))
@@ -1130,18 +1125,6 @@ def make_handler(hub: Hub, ctx: dict):
                 return self._json({"ok": bool(done), "done": done, "failed": failed,
                                    "free_delta": after - before})
 
-            if path == "/api/dupes/scan":
-                return self._json({"ok": True, "started": ctx["dupes"].start()})
-
-            if path == "/api/dupes/trash":
-                if body.get("confirm") != "CORBEILLE" or not isinstance(body.get("ids"), list):
-                    return self._json({"ok": False, "msg": "Confirmation manquante"}, 400)
-                r = ctx["dupes"].trash([str(i) for i in body["ids"]][:500])
-                log_act("Doublons et fichiers oubliés", r["msg"], r["ok"])
-                if disk_reader:
-                    disk_reader.wake.set()
-                return self._json(r)
-
             if path == "/api/boost":
                 if body.get("confirm") != "FLUIDE" or not isinstance(body.get("pids"), list):
                     return self._json({"ok": False, "msg": "Confirmation manquante"}, 400)
@@ -1203,12 +1186,17 @@ def make_handler(hub: Hub, ctx: dict):
                     return self._json({"ok": False, "msg": "Confirmation manquante"}, 400)
                 before = shutil.disk_usage(DiskReader.data_volume()).free
                 ok, msg = actions.empty_trash()
-                time.sleep(1)
-                after = shutil.disk_usage(DiskReader.data_volume()).free
+                # APFS rend la place en différé : on attend que l'espace libre se stabilise (10 s au plus).
+                after, prev = before, None
+                for _ in range(10 if ok else 0):
+                    time.sleep(1)
+                    prev, after = after, shutil.disk_usage(DiskReader.data_volume()).free
+                    if after > before and after - prev < 1e6:
+                        break
                 log_act("Corbeille vidée", f"{max(0, after - before) / 1e9:.2f} Go récupérés", ok)
                 if disk_reader:
                     disk_reader.wake.set()
-                return self._json({"ok": ok, "msg": msg, "free_delta": after - before})
+                return self._json({"ok": ok, "msg": msg, "free_delta": after - before, "before": before, "after": after})
 
             if path == "/api/reveal":
                 p = scanner.resolve(str(body.get("id")), need_trashable=False)
@@ -1242,16 +1230,6 @@ def make_handler(hub: Hub, ctx: dict):
             if path == "/api/growth/measure":
                 threading.Thread(target=care_measure, args=(ctx,), daemon=True).start()
                 return self._json({"ok": True})
-
-            if path == "/api/clean/run":
-                ids = body.get("ids")
-                if not isinstance(ids, list):
-                    return self._json({"ok": False, "msg": "Sélection manquante"}, 400)
-                r = care.safe_clean_run([str(i) for i in ids][:500])
-                log_act("Nettoyage sans risque", r["msg"], r["ok"])
-                if ctx.get("disk_reader"):
-                    ctx["disk_reader"].wake.set()
-                return self._json(r)
 
             if path == "/api/restart":
                 if body.get("confirm") != "REDEMARRER":
@@ -1307,6 +1285,7 @@ def make_handler(hub: Hub, ctx: dict):
                         "firewall": "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall",
                         "timemachine": "x-apple.systempreferences:com.apple.Time-Machine-Settings.extension",
                         "update": "x-apple.systempreferences:com.apple.Software-Update-Settings.extension",
+                        "fulldisk": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles",
                         "appstore": "macappstore://showUpdatesPage",
                         "monitor": None}.get(str(body.get("pane")))
                 if body.get("pane") == "loginitems":
@@ -1437,7 +1416,7 @@ def main():
     hw.IPHONE_BIN = find_bin("iphoneinfo")
     ctx = {"token": token, "port": args.port, "cfg": cfg, "log_dir": log_dir, "leftovers": extras.Leftovers(),
            "scanner": actions.Scanner(), "uninstaller": uninstall.Uninstaller(), "disk_reader": disk_reader,
-           "history": hist, "dupes": dupes.DupeFinder(),
+           "history": hist,
            "latest": lambda: json.loads(hub.history[-1]) if hub.history else None}
     ctx["folders"] = care.FolderWatch((log_dir or HERE / "logs") / "folders.json")
     ctx["cfg"]["_growth"] = ctx["folders"].report().get("alerts") or []
