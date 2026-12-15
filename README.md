@@ -13,6 +13,13 @@ Tableau de bord temps réel et boîte à outils de maintenance pour Mac Apple Si
 - Les outils en ligne de commande d'Apple (pour `swiftc` et `python3`) : `xcode-select --install`.
 
 ## Installer
+### En une ligne (Mac Apple Silicon, macOS 13+)
+```bash
+curl -fsSL https://raw.githubusercontent.com/SupertechVargas/auspex/main/install.sh | bash
+```
+Le script est court et lisible avant exécution : [install.sh](install.sh). Il vérifie le Mac, télécharge le code, le **compile sur ta machine** (donc aucun avertissement Gatekeeper), vérifie l'empreinte de macmon et installe l'app dans `~/Applications`, sans droits administrateur. Si les outils d'Apple manquent, il lance leur installation et te demande de relancer la même ligne.
+
+### À la main
 ```bash
 git clone https://github.com/SupertechVargas/auspex.git
 cd auspex
