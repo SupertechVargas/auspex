@@ -377,10 +377,8 @@ class Scanner:
                          "items": asup[:15]})
             self._set("Doublons", 0.85)
             import dupes
-            finder = dupes.DupeFinder()
-            finder._run()
             cats.append({"key": "dupes", "title": "Doublons", "icon": "file", "desc": "",
-                         "items": self._merge_dupes(items, cats, finder.status()["groups"])})
+                         "items": self._merge_dupes(items, cats, dupes.find_groups())})
             for c in cats:
                 for i in c["items"]:
                     recent = c["key"] == "installers" and now - (i["mtime"] or now) < 7 * 86400
@@ -1065,23 +1063,6 @@ def close_tab(browser: str, w: int, t: int, url: str) -> tuple[bool, str]:
 
 
 # ------------------------------------------------------------------ éléments d'ouverture : désactiver / réactiver
-JXA_LOGIN_ITEMS = r"""
-function run() {
-  try { var se = Application("System Events"); var li = se.loginItems();
-        return JSON.stringify(li.map(function (x) { return {name: x.name(), path: String(x.path() || ""), hidden: !!x.hidden()}; })); }
-  catch (e) { return "[]"; }
-}
-"""
-
-
-def login_items() -> list[dict]:
-    import json
-    try:
-        return json.loads(_jxa(JXA_LOGIN_ITEMS, timeout=15) or "[]")
-    except Exception:  # noqa: BLE001
-        return []
-
-
 def _disabled_labels() -> set[str]:
     out = subprocess.run(["/bin/launchctl", "print-disabled", f"gui/{os.getuid()}"], capture_output=True, text=True, timeout=10).stdout
     return {m.group(1) for m in re.finditer(r'"([^"]+)" => (?:disabled|true)', out)}

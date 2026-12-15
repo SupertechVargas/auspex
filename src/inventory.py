@@ -6,6 +6,7 @@ dans un fil à part : l'interface ne les attend jamais.
 """
 from __future__ import annotations
 
+import functools
 import json
 import plistlib
 import re
@@ -15,6 +16,8 @@ import time
 from collections import deque
 
 import errlog
+import pace
+from iokit import services
 
 
 def _run(cmd: list[str], timeout=15) -> bytes:
@@ -41,13 +44,8 @@ def decode_pdo(v: int) -> dict | None:
 
 def read_pd_ports() -> list[dict]:
     """Compteurs et dernier contrat USB-PD de chaque port USB-C, tenus par le contrôleur de port."""
-    raw = _run(["/usr/sbin/ioreg", "-rw0", "-a", "-c", "AppleSmartBattery"], timeout=8)
-    try:
-        d = plistlib.loads(raw)[0]
-    except Exception:  # noqa: BLE001
-        return []
     out = []
-    for i, p in enumerate(d.get("PortControllerInfo") or []):
+    for i, p in enumerate(next(iter(services("AppleSmartBattery")), {}).get("PortControllerInfo") or []):
         g = lambda k: p.get("PortController" + k)  # noqa: E731
         pdos = [x for x in (decode_pdo(v) for v in (g("PortPDO") or [])) if x]
         rdo = g("ActiveContractRdo") or 0
@@ -190,6 +188,12 @@ def local_snapshots() -> int:
 
 
 # ---------------------------------------------------------------- mémoire
+@functools.lru_cache(maxsize=None)
+def _sysctl(key: str) -> str:
+    """Valeur fixe du Mac (mémoire installée, heure de démarrage) : lue une seule fois."""
+    return _run(["/usr/sbin/sysctl", "-n", key]).decode(errors="replace").strip()
+
+
 def vm_breakdown() -> dict:
     out = _run(["/usr/bin/vm_stat"], timeout=5).decode(errors="replace")
     page, v = 16384, {}
@@ -201,7 +205,7 @@ def vm_breakdown() -> dict:
             x = x.strip().rstrip(".")
             if x.isdigit():
                 v[k.strip().strip('"')] = int(x) * page
-    total = int(_run(["/usr/sbin/sysctl", "-n", "hw.memsize"]).strip() or 0)
+    total = int(_sysctl("hw.memsize") or 0)
     wired = v.get("Pages wired down", 0)
     compressed = v.get("Pages occupied by compressor", 0)
     cached = v.get("File-backed pages", 0)
@@ -224,15 +228,8 @@ def vm_breakdown() -> dict:
 
 def read_disk_io() -> dict | None:
     """Octets lus / écrits sur le SSD interne depuis le démarrage (statistiques du pilote, sans droits)."""
-    try:
-        out = _run(["/usr/sbin/ioreg", "-c", "IOBlockStorageDriver", "-r", "-k", "Statistics", "-w0"]).decode(errors="replace")
-    except Exception:  # noqa: BLE001
-        return None
-    best = None
-    for m in re.finditer(r'"Statistics" = \{([^}]*)\}', out):
-        st = dict((k, int(v)) for k, v in re.findall(r'"([^"]+)"=(\d+)', m.group(1)))
-        if best is None or st.get("Bytes (Read)", 0) > best.get("Bytes (Read)", 0):   # le SSD interne est de loin le plus lu
-            best = st
+    stats = [d["Statistics"] for d in services("IOBlockStorageDriver") if d.get("Statistics")]
+    best = max(stats, key=lambda st: st.get("Bytes (Read)", 0), default=None)   # le SSD interne est de loin le plus lu
     if not best:
         return None
     return {"written": best.get("Bytes (Write)"), "read": best.get("Bytes (Read)"),
@@ -240,7 +237,7 @@ def read_disk_io() -> dict | None:
 
 
 def boot_time() -> float | None:
-    m = re.search(r"sec = (\d+)", _run(["/usr/sbin/sysctl", "-n", "kern.boottime"]).decode(errors="replace"))
+    m = re.search(r"sec = (\d+)", _sysctl("kern.boottime"))
     return float(m.group(1)) if m else None
 
 
@@ -298,13 +295,6 @@ _USB_CLASS = {1: "audio", 2: "communication", 3: "clavier, souris ou manette", 6
 _USB_SPEED = {0: 1.5e6, 1: 12e6, 2: 480e6, 3: 5e9, 4: 10e9, 5: 20e9}
 
 
-def _ioreg(*args: str) -> list:
-    try:
-        return plistlib.loads(_run(["/usr/sbin/ioreg", "-a", *args]) or b"") or []
-    except Exception:  # noqa: BLE001
-        return []
-
-
 def _walk(nodes):
     for n in nodes or []:
         yield n
@@ -319,7 +309,7 @@ def _power_keys(d: dict) -> dict:
 
 def read_usb_devices() -> list[dict]:
     out = []
-    for d in _walk(_ioreg("-r", "-c", "IOUSBHostDevice", "-l")):
+    for d in _walk(services("IOUSBHostDevice", children=True)):
         if "idVendor" not in d:
             continue
         cls = d.get("bDeviceClass") or 0
@@ -340,7 +330,7 @@ def read_usb_devices() -> list[dict]:
 def read_typec() -> list[dict]:
     """Ports USB-C / Thunderbolt : actif ou non, et ce qui y passe (USB, Thunderbolt, écran)."""
     out = []
-    for d in _ioreg("-r", "-k", "ConnectionActive"):
+    for d in services(key="ConnectionActive"):
         name = d.get("PortDescription") or d.get("Description")
         if not name or not str(name).startswith("Port-"):
             continue
@@ -383,19 +373,25 @@ class InventoryReader(threading.Thread):
         self.growth = GrowthWatch()
 
     def run(self):
-        n = 0
+        t_slow = t_air = t_apps = 0.0
         sp, vols, snaps, ext, air = {}, None, 0, [], None
         prev, prev_t = None, 0.0
         while True:
             try:
-                if n % 3 == 0:          # toutes les 60 s
+                now = time.time()
+                # Toutes les 60 s. Page fermée, personne ne lit ces détails : toutes les 15 min (état de la batterie),
+                # et tout de suite à la réouverture.
+                if now - t_slow > pace.every(55, 900):
+                    t_slow = now
                     # le Wi-Fi fait scanner les réseaux voisins (coûteux pour airportd) : toutes les 3 min seulement
-                    if n % 9 == 0 or not sp.get("SPAirPortDataType"):
-                        air = _sp("SPAirPortDataType").get("SPAirPortDataType")
+                    if now - t_air > 175 or not air:
+                        t_air, air = now, _sp("SPAirPortDataType").get("SPAirPortDataType")
                     sp = _sp("SPBluetoothDataType", "SPDisplaysDataType", "SPPowerDataType")
                     sp["SPAirPortDataType"] = air
                     vols, snaps = read_volumes(), local_snapshots()
                     ext = read_external_disks()
+                if now - t_apps > pace.every(55, 175):   # qui prend la mémoire : sert aussi aux alertes, page fermée ou non
+                    t_apps = now
                     try:
                         apps = self.apps_fn().get("apps", [])
                         self.growth.sample(apps)
@@ -419,6 +415,4 @@ class InventoryReader(threading.Thread):
                 })
             except Exception as e:  # noqa: BLE001
                 errlog.report("inventaire matériel", e)
-            n += 1
-            import pace
             pace.sleep(20, 60)

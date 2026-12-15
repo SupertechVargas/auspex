@@ -15,15 +15,28 @@ IDLE_AFTER = 15.0
 _lock = threading.Lock()
 _viewers = 0
 _last_view = time.time()          # au démarrage, la fenêtre va s'ouvrir : on part en mode actif
-_changed = threading.Event()      # réveille les boucles quand on repasse en mode actif
+_sleepers = [threading.Event()]   # réveillés quand on repasse en mode actif
+
+
+def wake():
+    """Une page est demandée : les boucles repartent tout de suite, avant même que le flux soit ouvert."""
+    global _last_view
+    with _lock:
+        _last_view = time.time()
+    for e in _sleepers:
+        e.set()
+
+
+def wake_with(event: threading.Event):
+    """Réveille aussi cette boucle, qui attend sur son propre signal."""
+    _sleepers.append(event)
 
 
 def viewer_in():
-    global _viewers, _last_view
+    global _viewers
     with _lock:
         _viewers += 1
-        _last_view = time.time()
-    _changed.set()
+    wake()
 
 
 def viewer_out():
@@ -47,8 +60,8 @@ def sleep(active_s: float, idle_s: float):
     if not idle():
         time.sleep(active_s)
         return
-    _changed.clear()
-    _changed.wait(idle_s)
+    _sleepers[0].clear()
+    _sleepers[0].wait(idle_s)
 
 
 def state() -> dict:

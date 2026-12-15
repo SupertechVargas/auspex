@@ -50,10 +50,10 @@ h2 { font-size: var(--fs-13); font-weight: 600; }
   border: 0; border-radius: var(--r-sm); background: var(--panel); color: var(--ink);
   box-shadow: inset 0 0 0 .5px var(--line-strong), 0 .5px 1px var(--shade-1);
 }
-.item input, .un-row input, .dp-file input, .bo-app input, .clean-list input { accent-color: var(--accent); }
+.item input, .un-row input, .bo-app input, .clean-list input { accent-color: var(--accent); }
 
 /* --- couleurs d'état en texte : toujours la variante lisible --- */
-.gauge.ok b, .freed, .ok-line, .clean-result.ok b, .st-item .tag.on, .dp-file .keep { color: var(--teal-ink); }
+.gauge.ok b, .freed, .ok-line, .clean-result.ok b, .st-item .tag.on { color: var(--teal-ink); }
 .gauge.warn b, .item .note, .un-row.maybe .lab, .grow-row .up, .waste-row.warn > span > b, .sys-row.bad b:last-child, .port .pdc .warn { color: var(--amber-ink); }
 .gauge.bad b, .diag.bad, .grow-row.bad b { color: var(--red-ink); }
 .ssdh-life > div:first-child b { color: var(--teal-ink); }
@@ -104,17 +104,16 @@ h2 { font-size: var(--fs-13); font-weight: 600; }
 .netchain text.ms { fill: var(--teal-ink); } .netchain text.ms.bad { fill: var(--red-ink); }
 
 /* --- gros chiffres (tuiles) : demi-gras, chiffres tabulaires, légende secondaire --- */
-.wx-big, .t-val, .gauge b, .kpis3 b, .kpi-b b, .wear .stat b, .bo-res b, .boost-big, .care-big, .cat-size,
+.wx-big, .gauge b, .kpis3 b, .kpi-b b, .wear .stat b, .bo-res b,
 .battery b, .fan b, .speed-out b, .ssdh-life > div:first-child b, .g-val, .dial text.w, .sun-v {
   font-family: var(--font-d); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em;
 }
 .wx-big { font-size: 28px; line-height: 1.05; }
 .wx-big small { font-size: var(--fs-13); font-weight: 500; color: var(--ink-2); }
-.t-val { font-size: 28px; }
-.t-val b { font-weight: 600; }
+
 .gauge b, .kpis3 b, .kpi-b b, .wear .stat b { font-size: var(--fs-26); }
-.bo-res b, .cat-size { font-size: var(--fs-20); }
-.care-big { font-size: 28px; }
+.bo-res b { font-size: var(--fs-20); }
+
 .speed-out b { font-size: 40px; }
 .battery b { font-size: 34px; }
 .g-val { font-size: 30px; }
@@ -178,7 +177,7 @@ main { padding: 0 28px 80px; }
 .alert { font-size: var(--fs-12); padding: 3px 10px; }
 
 /* listes groupées : fond blanc / #2A2A2C, arrondi 10, séparateurs 0,5 px */
-.panel, .cat, .disk-top, .die-wrap, .mem-gauge, .mem-detail, .chart-card, .tool {
+.panel, .cat, .disk-top, .mem-gauge, .mem-detail, .chart-card, .tool {
   background: var(--panel); border-radius: var(--r-md); box-shadow: var(--shadow);
 }
 .panel { padding: 14px 16px; margin-bottom: 14px; }
@@ -200,12 +199,7 @@ main { padding: 0 28px 80px; }
 .tool h3 { font-size: var(--fs-13); }
 .tool .res, .clean-result, .clean-list label, .clean-purge { border-radius: var(--r-sm); }
 .cat { margin-bottom: 10px; }
-.cat-head { padding: 12px 16px; }
-.cat-ico { width: 28px; height: 28px; border-radius: 7px; background: var(--accent); }
-.cat-ico svg { stroke: var(--on-accent); width: 16px; height: 16px; }
-.cat-title b { font-size: var(--fs-13); }
-.cat-title span { font-size: var(--fs-12); }
-.cat-body { padding: 0 16px 12px 60px; }
+
 .explain, .left-g, .care-box, .port, .w-pick { border: 0; box-shadow: inset 0 0 0 var(--hair) var(--line-strong); border-radius: var(--r-md); }
 .app { border-radius: var(--r-sm); padding: 7px 8px; }
 .app:hover, .fm-dir:hover, .un-app:hover, .sun-li.dir:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
@@ -216,7 +210,7 @@ main { padding: 0 28px 80px; }
 .chips span, .pd span, .st-item .tag, .app .tag { font-size: var(--fs-11); }
 
 /* tuiles en verre léger (touche du style C) */
-.wcard, .tile, .gauge, .kpis3 > div, .kpi-b, .wear .stat, .bo-res div, .dials .dial {
+.wcard, .gauge, .kpis3 > div, .kpi-b, .wear .stat, .bo-res div, .dials .dial {
   background: var(--glass);
   backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%);
   box-shadow: inset 0 0 0 .5px var(--glass-edge), var(--shadow);
@@ -241,7 +235,7 @@ main { padding: 0 28px 80px; }
     radial-gradient(50% 45% at 100% 10%, color-mix(in srgb, var(--purple) 7%, transparent), transparent 70%),
     radial-gradient(60% 50% at 50% 100%, color-mix(in srgb, var(--teal-sys) 6%, transparent), transparent 70%);
 }
-:root.opaque :is(.wcard, .tile, .gauge, .kpis3 > div, .kpi-b, .wear .stat, .bo-res div, .dials .dial, .top, .modal-card, .toast, .selbar, .tabbar) {
+:root.opaque :is(.wcard, .gauge, .kpis3 > div, .kpi-b, .wear .stat, .bo-res div, .dials .dial, .top, .modal-card, .toast, .selbar, .tabbar) {
   background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 
@@ -301,12 +295,12 @@ main { padding: 0 28px 80px; }
 :root[data-layout="verre"] .top h1 { font-size: var(--fs-26); }
 :root[data-layout="verre"] #v-overview { background: none; margin: 0; padding: 0; min-height: 0; }
 /* tout devient tuile translucide */
-:root[data-layout="verre"] :is(.panel, .cat, .disk-top, .die-wrap, .mem-gauge, .mem-detail, .chart-card, .tool, .wcard) {
+:root[data-layout="verre"] :is(.panel, .cat, .disk-top, .mem-gauge, .mem-detail, .chart-card, .tool, .wcard) {
   background: var(--glass); border-radius: var(--r-lg);
   backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%);
   box-shadow: inset 0 0 0 .5px var(--glass-edge), 0 8px 24px var(--shade-1);
 }
-:root[data-layout="verre"] :is(.gauge, .kpis3 > div, .kpi-b, .wear .stat, .bo-res div, .dials .dial, .tile) {
+:root[data-layout="verre"] :is(.gauge, .kpis3 > div, .kpi-b, .wear .stat, .bo-res div, .dials .dial) {
   background: color-mix(in srgb, var(--panel) 55%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 :root[data-layout="verre"] .panel { padding: 16px 18px; }
@@ -315,7 +309,7 @@ main { padding: 0 28px 80px; }
 :root[data-layout="verre"] .selbar { left: 50%; transform: translateX(-50%); animation-name: rise-v; }
 /* garde-fou contraste : plus opaque si « contraste renforcé » */
 :root[data-layout="verre"].contrast :is(.panel, .wcard, .cat, .tool, .chart-card, .disk-top) { background: var(--glass-strong); }
-:root[data-layout="verre"].opaque :is(.panel, .wcard, .cat, .tool, .chart-card, .disk-top, .die-wrap, .mem-gauge, .mem-detail) { background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-layout="verre"].opaque :is(.panel, .wcard, .cat, .tool, .chart-card, .disk-top, .mem-gauge, .mem-detail) { background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 /* ===================================================================== AFFICHAGE « TABLEAU » (B) */
 :root[data-layout="tableau"] .shell { display: block; }
@@ -337,7 +331,7 @@ main { padding: 0 28px 80px; }
 :root[data-layout="tableau"] #v-overview { background: none; margin: 0; padding: 0; min-height: 0; }
 :root[data-layout="tableau"] .panel { padding: 10px 12px; margin-bottom: 10px; }
 :root[data-layout="tableau"] :is(.kv, .set-row) { padding-top: 5px; padding-bottom: 5px; }
-:root[data-layout="tableau"] :is(.wcard, .tile, .gauge, .kpis3 > div, .kpi-b, .wear .stat, .bo-res div, .dials .dial) {
+:root[data-layout="tableau"] :is(.wcard, .gauge, .kpis3 > div, .kpi-b, .wear .stat, .bo-res div, .dials .dial) {
   background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: var(--r-md); box-shadow: var(--shadow);
 }
 :root[data-layout="tableau"] .dash-grid { gap: 10px; }

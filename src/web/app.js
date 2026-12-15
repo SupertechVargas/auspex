@@ -116,7 +116,6 @@ function readColors() {
 }
 readColors();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { applyLook(); readColors(); dirty = true; });
-const tempColor = t => t == null ? C.ink3 : t < 70 ? C.teal : t < 90 ? C.amber : C.red;
 
 // ---------------------------------------------------------------- réseau HTTP
 // Actions qui modifient le Mac : dans l'app, Touch ID d'abord (si le verrou est activé).
@@ -456,7 +455,6 @@ const T = (fr, en) => LANG === "en" ? en : fr;
 let invTs = 0;
 const EXPLAIN_KEY = { app: "app", wired: "wired", compressed: "compressed", cached: "cached", other: "used", free: "used" };
 const legend = parts => parts.map(x => `<span${x.key && EXPLAIN_KEY[x.key] ? ` data-explain="${EXPLAIN_KEY[x.key]}"` : ""}><i style="background:${x.c}"></i>${esc(x.label)} <b>${fmtBytes(x.bytes)}</b></span>`).join("");
-const plural = (n, fr, en) => n > 1 ? T(fr + "s", en + "s") : T(fr, en);
 function renderInv(s) {
   const inv = s.inv;
   if (!inv || !inv.ts || inv.ts === invTs) return;
@@ -891,8 +889,6 @@ function renderPlugged(s) {
 // A : synoptique (flux animés), B : réservoir (cuve par couches), C : instruments (cadrans à aiguille).
 const VIZ_KEY = "auspex-memviz";
 let memViz = ["A", "B", "C"].includes(localStorage.getItem(VIZ_KEY)) ? localStorage.getItem(VIZ_KEY) : "A";
-const SVGNS = "http://www.w3.org/2000/svg";
-const mk = (tag, attrs, parent) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
 const vz = {};
 function setViz(v, draw = true) {
   memViz = v; localStorage.setItem(VIZ_KEY, v);
@@ -918,18 +914,18 @@ function setViz(v, draw = true) {
 // --- B : réservoir
 (function buildB() {
   const svg = $("#viz-b-svg"); if (!svg) return;
-  mk("defs", {}, svg).innerHTML = `<clipPath id="vzb-clip"><rect x="70" y="20" width="150" height="280" rx="24"/></clipPath>`;
-  mk("rect", { x: 70, y: 20, width: 150, height: 280, rx: 24, class: "tank-bg" }, svg);
-  const g = mk("g", { "clip-path": "url(#vzb-clip)" }, svg);
+  svgEl("defs", {}, svg).innerHTML = `<clipPath id="vzb-clip"><rect x="70" y="20" width="150" height="280" rx="24"/></clipPath>`;
+  svgEl("rect", { x: 70, y: 20, width: 150, height: 280, rx: 24, class: "tank-bg" }, svg);
+  const g = svgEl("g", { "clip-path": "url(#vzb-clip)" }, svg);
   vz.b = { layers: {} };
-  for (const k of ["wired", "app", "compressed", "other", "cached"]) vz.b.layers[k] = mk("rect", { x: 70, width: 150, y: 300, height: 0, class: "layer " + k, "data-explain": EXPLAIN_KEY[k] }, g);
-  mk("rect", { x: 70, y: 20, width: 150, height: 280, rx: 24, class: "tank-edge" }, svg);
+  for (const k of ["wired", "app", "compressed", "other", "cached"]) vz.b.layers[k] = svgEl("rect", { x: 70, width: 150, y: 300, height: 0, class: "layer " + k, "data-explain": EXPLAIN_KEY[k] }, g);
+  svgEl("rect", { x: 70, y: 20, width: 150, height: 280, rx: 24, class: "tank-edge" }, svg);
   // échelle de pression à droite (vert / orange / rouge)
-  const sc = (f0, f1, cls) => mk("rect", { x: 240, width: 8, y: 300 - 280 * f1, height: 280 * (f1 - f0), rx: 3, class: "zone " + cls }, svg);
+  const sc = (f0, f1, cls) => svgEl("rect", { x: 240, width: 8, y: 300 - 280 * f1, height: 280 * (f1 - f0), rx: 3, class: "zone " + cls }, svg);
   sc(0, .6, "ok"); sc(.6, .85, "warn"); sc(.85, 1, "bad");
-  vz.b.mark = mk("path", { class: "mark", d: "M0 0 l-12 -7 v14 z" }, svg);
-  vz.b.markT = mk("text", { class: "s", x: 258, y: 0, style: "text-anchor:start" }, svg);
-  const tl = mk("text", { class: "s", x: 244, y: 316 }, svg); tl.txt = "pression";
+  vz.b.mark = svgEl("path", { class: "mark", d: "M0 0 l-12 -7 v14 z" }, svg);
+  vz.b.markT = svgEl("text", { class: "s", x: 258, y: 0, style: "text-anchor:start" }, svg);
+  const tl = svgEl("text", { class: "s", x: 244, y: 316 }, svg); tl.txt = "pression";
 })();
 // --- C : instruments
 const DIALS = [["press", "Pression", "pressure"], ["swap", "Écriture sur le SSD", "swap"], ["comp", "Compression", "compressed"], ["free", "Récupérable", "app"]];
@@ -943,12 +939,12 @@ const DIALS = [["press", "Pression", "pressure"], ["swap", "Écriture sur le SSD
   for (const [k, title, ex] of DIALS) {
     const d = document.createElement("button"); d.cn = "dial"; d.dataset.explain = ex;
     d.innerHTML = `<span>${title}</span>`;
-    const svg = mk("svg", { viewBox: "0 0 200 150" }, d);
-    if (k === "free") mk("path", { d: arc(0, 1), class: "z neutral" }, svg);
-    else { mk("path", { d: arc(0, .6), class: "z ok" }, svg); mk("path", { d: arc(.6, .85), class: "z warn" }, svg); mk("path", { d: arc(.85, 1), class: "z bad" }, svg); }
-    const needle = mk("line", { x1: cx, y1: cy, x2: cx, y2: cy, class: "needle" }, svg);
-    mk("circle", { cx, cy, r: 6, class: "hub" }, svg);
-    const val = mk("text", { x: 100, y: 140, class: "w" }, svg);
+    const svg = svgEl("svg", { viewBox: "0 0 200 150" }, d);
+    if (k === "free") svgEl("path", { d: arc(0, 1), class: "z neutral" }, svg);
+    else { svgEl("path", { d: arc(0, .6), class: "z ok" }, svg); svgEl("path", { d: arc(.6, .85), class: "z warn" }, svg); svgEl("path", { d: arc(.85, 1), class: "z bad" }, svg); }
+    const needle = svgEl("line", { x1: cx, y1: cy, x2: cx, y2: cy, class: "needle" }, svg);
+    svgEl("circle", { cx, cy, r: 6, class: "hub" }, svg);
+    const val = svgEl("text", { x: 100, y: 140, class: "w" }, svg);
     const note = document.createElement("small"); d.appendChild(note);
     box.appendChild(d);
     vz.c[k] = { needle, val, note, f: 0 };
@@ -1345,12 +1341,6 @@ $("#purge-btn").addEventListener("click", async () => {
 });
 
 // ---------------------------------------------------------------- stockage
-const ICONS = {
-  layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5", doc: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7",
-  box: "M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9", code: "m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16",
-  file: "M6 3h9l4 4v14H6zM14 3v5h5", folder: "M3 6h6l2 2h10v11H3z",
-  clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2", image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15 9h.01",
-};
 const sel = new Map();   // id -> item
 let scanData = null;
 async function startScan() {
@@ -2401,7 +2391,7 @@ async function loadICloud() {
     if (!ok) return;
     b.disabled = true;
     let y; try { y = await post("/api/icloud/evict", { path: x.path }); } catch (e) { b.disabled = false; return; }
-    toast(y.ok ? T(`${fmtBytes(y.freed)} libérés sur le Mac. ${y.msg}.`, `${fmtBytes(y.freed)} freed on the Mac. ${y.msg}.`) : esc(y.msg || T("Rien n'a été libéré.", "Nothing was freed.")), y.ok ? "ok" : "err", 8000);
+    toast(y.ok ? T(`${fmtBytes(y.freed)} libérés sur le Mac. ${esc(y.msg)}.`, `${fmtBytes(y.freed)} freed on the Mac. ${esc(y.msg)}.`) : esc(y.msg || T("Rien n'a été libéré.", "Nothing was freed.")), y.ok ? "ok" : "err", 8000);
     loadICloud();
   }));
 }

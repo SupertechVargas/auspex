@@ -142,6 +142,24 @@ class Server(unittest.TestCase):
                   "/settings.json", "/widgets/x.py", "/widgets/.hidden.js"):
             self.assertEqual(self.get(p)[0], 403, p)
 
+    def test_every_read_route_answers(self):
+        """Chaque lecture de la page répond du JSON. Exclues : les onglets (macOS demanderait une autorisation) et
+        les mises à jour (Internet)."""
+        src = (SRC / "server.py").read_text(encoding="utf-8").split("def do_GET", 1)[1].split("def do_POST", 1)[0]
+        routes = set(re.findall(r'path == "(/api/[a-z0-9/_-]+)"', src)) - {"/api/tabs", "/api/updates"}
+        self.assertGreater(len(routes), 25)
+        for p in sorted(routes):
+            q = {"/api/hello": "?n=" + "a" * 32}.get(p, "")
+            for _ in range(3):      # certaines lectures du disque sont longues
+                try:
+                    st, body, _h = self.get(p + q, headers=self.auth())
+                    break
+                except socket.timeout:
+                    pass
+            self.assertIn(st, (200, 503) if p == "/api/history/series" else (200,), p)
+            json.loads(body)
+        self.assertEqual(self.get("/api/inconnue", headers=self.auth())[0], 404)
+
     def test_security_headers(self):
         st, _, h = self.get("/")
         self.assertEqual(st, 200)
@@ -205,12 +223,12 @@ class Inventory(unittest.TestCase):
         fake = [{"idVendor": 1452, "USB Product Name": "iPhone", "USB Vendor Name": "Apple Inc.", "Device Speed": 2,
                  "USB Serial Number": "SECRET", "IORegistryEntryChildren": [{"bInterfaceClass": 6}]},
                 {"idVendor": 2, "kUSBProductString": "Hub", "bDeviceClass": 9, "UsbLinkSpeed": 5000000000}]
-        old = inventory._ioreg
-        inventory._ioreg = lambda *a: fake
+        old = inventory.services
+        inventory.services = lambda *a, **k: fake
         try:
             d = inventory.read_usb_devices()
         finally:
-            inventory._ioreg = old
+            inventory.services = old
         self.assertEqual(d[0]["name"], "iPhone"); self.assertEqual(d[0]["kind"], "photo / téléphone")
         self.assertEqual(d[0]["speed_bps"], 480e6); self.assertNotIn("SECRET", repr(d))
         self.assertTrue(d[1]["hub"]); self.assertEqual(d[1]["speed_bps"], 5e9)
@@ -231,6 +249,63 @@ class Inventory(unittest.TestCase):
             inventory._run = old
         self.assertEqual(d, [{"name": "Samsung T7", "size": 1000, "protocol": "USB", "ssd": True,
                               "volumes": [{"name": "T7", "size": 990, "free": 400, "fs": "ExFAT"}]}])
+
+
+class Light(unittest.TestCase):
+    """Auspex reste léger : rien n'est lancé en rafale, et la mémoire gardée est bornée."""
+
+    @unittest.skipUnless(sys.platform == "darwin", "Mac uniquement")
+    def test_iokit_matches_ioreg(self):
+        import iokit, plistlib
+        for cls in ("AppleSmartBattery", "IOBlockStorageDriver"):
+            raw = subprocess.run(["/usr/sbin/ioreg", "-r", "-a", "-c", cls], capture_output=True).stdout
+            want, got = plistlib.loads(raw) if raw else [], iokit.services(cls)
+            self.assertEqual(len(got), len(want), cls)
+            for a, b in zip(want, got):
+                # ces entrées sont ajoutées par la commande ioreg elle-même
+                self.assertEqual({k for k in a if not k.startswith("IO")} - set(b), set(), cls)
+        self.assertEqual(iokit.services("ClasseQuiNExistePas"), [])
+
+    def test_hot_loops_launch_nothing(self):
+        """La lecture de la batterie et des ports (toutes les 3 s) et du SSD ne crée aucun processus."""
+        import hw, inventory
+        real = subprocess.Popen
+        def refuse(*a, **k):
+            raise AssertionError(f"processus lancé : {a[0]}")
+        hw._extra_cache["t"] = 0
+        subprocess.Popen = refuse
+        try:
+            hw.read_battery(); hw._plug_signature(); inventory.read_pd_ports()
+            inventory.read_disk_io(); inventory.read_typec(); inventory.read_usb_devices()
+        finally:
+            subprocess.Popen = real
+
+    def test_history_is_small_and_complete(self):
+        """Les mesures passées sont allégées, mais gardent tout ce que onSnap lit dans app.js."""
+        import server
+        st, cfg, hub = server.State(), server.load_config(), server.Hub()
+        st.hw, st.inv = {"battery": {"pct": 50}}, {"mem": {}, "blob": "x" * 5000}
+        for _ in range(400):
+            hub.publish(server.build_snapshot(st, cfg))
+        self.assertEqual(len(hub.history), int(re.search(r"const HIST = (\d+)", (WEB / "app.js").read_text()).group(1)))
+        self.assertLess(len(hub.history[0]), 1000)
+        self.assertIn("blob", hub.latest)
+        old = json.loads(hub.history[0])
+        src = (WEB / "app.js").read_text(encoding="utf-8").split("function onSnap(s) {", 1)[1].split("\n}", 1)[0]
+        for name, obj in (("g", old["gpu"]), ("m", old["mem"]), ("n", old["net"]), ("p", old["power"]),
+                          ("gw", old["net"]["gw"]), ("inet", old["net"]["inet"]), (r"s\.cpu", old["cpu"]), (r"s\.temp", old["temp"])):
+            for key in re.findall(r"(?<![\w.])" + name + r"\.(\w+)", src):
+                self.assertIn(key, obj, f"{name}.{key}")
+
+    def test_wakes_as_soon_as_page_opens(self):
+        import pace, threading
+        pace._viewers, pace._last_view = 0, 0.0
+        self.assertTrue(pace.idle())
+        t0, done = time.time(), threading.Event()
+        threading.Thread(target=lambda: (pace.sleep(1, 30), done.set()), daemon=True).start()
+        time.sleep(0.2)
+        pace.wake()
+        self.assertTrue(done.wait(2)); self.assertLess(time.time() - t0, 3); self.assertFalse(pace.idle())
 
 
 class ErrLog(unittest.TestCase):
@@ -281,6 +356,13 @@ class Web(unittest.TestCase):
         for f in self.js_files():
             r = subprocess.run([JSC, "-e", f"checkSyntax({json.dumps(str(f))})"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, f"{f.name} : {r.stdout}{r.stderr}")
+
+    @unittest.skipUnless(os.path.exists(JSC), "JavaScriptCore absent (macOS uniquement)")
+    def test_hostile_names_are_escaped(self):
+        js = re.search(r"^function esc\(s\).*$", (WEB / "app.js").read_text(encoding="utf-8"), re.M).group(0)
+        bad = "<img src=x onerror=alert(1)>\"'&"
+        out = subprocess.run([JSC, "-e", js + f";print(esc({json.dumps(bad)}))"], capture_output=True, text=True).stdout
+        self.assertFalse(set("<>\"'") & set(out), out)
 
     def test_widgets_declared(self):
         ids = []

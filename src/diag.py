@@ -10,7 +10,6 @@ Seule la première ligne (ou l'en-tête) de chaque rapport est lue : jamais le c
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import time

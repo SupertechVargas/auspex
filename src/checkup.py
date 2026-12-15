@@ -21,10 +21,6 @@ import diag
 TRASHABLE_CATS = ("caches", "logs", "installers", "dev")
 
 
-def _gb(v):
-    return None if v is None else v / 1e9
-
-
 # Bouton « Corriger » de chaque alerte : vraie correction quand elle existe, sinon la bonne page.
 FIXES = {
     "Espace libre": {"kind": "clean", "label": "Nettoyer"},

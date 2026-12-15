@@ -241,6 +241,7 @@ class DiskReader(threading.Thread):
         super().__init__(daemon=True)
         self.state = state
         self.wake = threading.Event()
+        pace.wake_with(self.wake)
 
     @staticmethod
     def data_volume() -> str:
@@ -319,7 +320,7 @@ class DiskReader(threading.Thread):
         try:
             vol = self.data_volume()
             u = shutil.disk_usage(vol)
-            if time.time() - self.purge_t > 60:
+            if time.time() - self.purge_t > 60 and not pace.idle():      # affichée seulement : inutile page fermée
                 self.purge_t, self.purgeable = time.time(), self.read_purgeable(vol, u.free)
             self.state.set(disk={"volume": vol, "total": u.total, "used": u.total - u.free, "free": u.free,
                                  "purgeable": self.purgeable})
@@ -573,16 +574,33 @@ def build_snapshot(st: State, cfg: dict) -> dict:
 # --------------------------------------------------------------------------
 # Diffusion + journal CSV
 # --------------------------------------------------------------------------
+def slim(s: dict) -> dict:
+    """Ce que la page garde d'une mesure passée (ses courbes), et rien d'autre : 20 fois moins de mémoire."""
+    def pick(d, *keys):
+        return {k: (d or {}).get(k) for k in keys}
+    m, n, p = s["mem"], s["net"], s["power"]
+    return {"ts": s["ts"], "cpu": pick(s["cpu"], "usage"), "gpu": pick(s["gpu"], "usage"), "temp": s["temp"],
+            "mem": pick(m, "pressure_pct", "swap_total", "swap_used"),
+            "net": {**pick(n, "in_bps", "out_bps"), "gw": pick(n.get("gw"), "ms"), "inet": pick(n.get("inet"), "ms")},
+            "power": pick(p, "sys", "chip", "plugged", "dc_in")}
+
+
 class Hub:
-    def __init__(self, history_len=600):
-        self.history: collections.deque = collections.deque(maxlen=history_len)
+    """Dernière mesure complète, les 300 précédentes allégées pour les courbes, et les pages à l'écoute."""
+
+    def __init__(self):
+        self.history: collections.deque = collections.deque(maxlen=300)      # HIST dans app.js
+        self.snap: dict | None = None
+        self.latest = "{}"
         self.clients: list[queue.Queue] = []
         self.lock = threading.Lock()
 
     def publish(self, snap: dict):
         data = json.dumps(snap, separators=(",", ":"))
+        past = json.dumps(slim(snap), separators=(",", ":"))
         with self.lock:
-            self.history.append(data)
+            self.snap, self.latest = snap, data
+            self.history.append(past)
             for q in list(self.clients):
                 try:
                     q.put_nowait(data)
@@ -912,6 +930,7 @@ def make_handler(hub: Hub, ctx: dict):
             if path not in ("/", "/index.html", "/api/ping", "/api/hello", "/api/widget", "/widgets/index.json") and path not in STATIC and not self._token_ok():
                 return
             if path in ("/", "/index.html"):
+                pace.wake()
                 self._send(200, (web / "index.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/widgets/index.json":
                 self._send(200, widgets_index, "application/json; charset=utf-8")
@@ -928,12 +947,7 @@ def make_handler(hub: Hub, ctx: dict):
                     return self._json({"ok": False}, 400)
                 self._json({"proof": hmac.new(token.encode(), n.encode(), hashlib.sha256).hexdigest()})
             elif path == "/api/widget":
-                with hub.lock:
-                    last = hub.history[-1] if hub.history else "{}"
-                try:
-                    j = json.loads(last)
-                except ValueError:
-                    j = {}
+                j = hub.snap or {}
 
                 def g(*keys):
                     v = j
@@ -947,12 +961,10 @@ def make_handler(hub: Hub, ctx: dict):
                             "power": g("power", "sys"), "battery": g("power", "battery_pct"),
                             "alerts": len(j.get("alerts") or []), "ts": g("ts")})
             elif path == "/api/now":
-                with hub.lock:
-                    last = hub.history[-1] if hub.history else "{}"
-                self._send(200, last.encode())
+                self._send(200, hub.latest.encode())
             elif path == "/api/history":
                 with hub.lock:
-                    body = "[" + ",".join(hub.history) + "]"
+                    body = "[" + ",".join([*list(hub.history)[:-1], hub.latest] if hub.snap else []) + "]"
                 self._send(200, body.encode())
             elif path == "/api/apps":
                 try:
@@ -1027,8 +1039,6 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json({"blockers": diag.sleep_blockers(), "report": diag.sleep_report(7)})
             elif path == "/api/netapps":
                 self._json(actions.net_by_app())
-            elif path == "/api/login-items":
-                self._json(actions.login_items())
             elif path == "/api/tabs":
                 self._json(actions.browser_tabs())
             elif path == "/api/vm":
@@ -1377,7 +1387,7 @@ def main():
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
     cfg["interval_ms"] = max(250, args.interval)
 
-    st, hub = State(), Hub(history_len=int(600_000 / cfg["interval_ms"]))
+    st, hub = State(), Hub()
     disk_reader = None
     if args.demo:
         DemoReader(st, cfg["interval_ms"]).start()
@@ -1417,7 +1427,7 @@ def main():
     ctx = {"token": token, "port": args.port, "cfg": cfg, "log_dir": log_dir, "leftovers": extras.Leftovers(),
            "scanner": actions.Scanner(), "uninstaller": uninstall.Uninstaller(), "disk_reader": disk_reader,
            "history": hist,
-           "latest": lambda: json.loads(hub.history[-1]) if hub.history else None}
+           "latest": lambda: hub.snap}
     ctx["folders"] = care.FolderWatch((log_dir or HERE / "logs") / "folders.json")
     ctx["cfg"]["_growth"] = ctx["folders"].report().get("alerts") or []
     if not args.demo:

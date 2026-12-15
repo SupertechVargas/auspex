@@ -2,7 +2,7 @@
 Auspex — alimentation (adaptateur, batterie) et ports USB / Thunderbolt.
 
 Sources, toutes lisibles sans droits administrateur :
-  - ioreg -c AppleSmartBattery : adaptateur (watts négociés, tension), batterie
+  - registre matériel, AppleSmartBattery (iokit.py) : adaptateur (watts négociés, tension), batterie
     (cycles, capacité réelle et d'origine, courant), profils USB-PD proposés par le chargeur ;
   - system_profiler SPThunderboltDataType SPUSBHostDataType : prises et appareils branchés.
 La puissance instantanée (secteur, machine) vient de macmon, une fois par seconde.
@@ -10,11 +10,13 @@ La puissance instantanée (secteur, machine) vient de macmon, une fois par secon
 from __future__ import annotations
 
 import json
-import plistlib
-import re
 import subprocess
 import threading
 import time
+
+import errlog
+import pace
+from iokit import services
 
 
 def _run(cmd: list[str], timeout=8) -> bytes:
@@ -25,10 +27,8 @@ def _run(cmd: list[str], timeout=8) -> bytes:
 
 
 def read_battery() -> dict | None:
-    raw = _run(["/usr/sbin/ioreg", "-rw0", "-a", "-c", "AppleSmartBattery"])
-    try:
-        d = plistlib.loads(raw)[0]
-    except Exception:  # noqa: BLE001
+    d = next(iter(services("AppleSmartBattery")), None)
+    if not d:
         return None
     bd = d.get("BatteryData") or {}
     ad = d.get("AdapterDetails") or {}
@@ -98,7 +98,7 @@ def read_battery_extra() -> dict | None:
         return _extra_cache["v"]
     out = None
     try:
-        tree = plistlib.loads(_run(["/usr/sbin/ioreg", "-rlw0", "-a", "-c", "AppleSmartBattery"]))[0]
+        tree = services("AppleSmartBattery", children=True)[0]
         temps, cells, life = [], [], {}
 
         def walk(x):
@@ -218,7 +218,7 @@ def iphone_poll(active_ports: list[dict]) -> dict | None:
         _iphone.update(data=None, sig=None)
         return None
     sig = tuple(on)
-    if not _iphone["busy"] and (sig != _iphone["sig"] or time.time() - _iphone["ts"] > 60):
+    if not pace.idle() and not _iphone["busy"] and (sig != _iphone["sig"] or time.time() - _iphone["ts"] > 60):
         _iphone.update(busy=True, sig=sig)
         threading.Thread(target=_read_iphone, daemon=True).start()
     return _iphone["data"]
@@ -230,41 +230,29 @@ class HwReader(threading.Thread):
         self.state, self.every = state, every
 
     def run(self):
-        import errlog
         ports, sig, t_ports = {"ports": [], "usb": []}, None, 0.0
         while True:
             try:
-                # system_profiler coûte ~0,1 s de processeur : relu seulement quand un appareil change, ou toutes les 30 s
+                # system_profiler coûte ~0,1 s de processeur : relu dès qu'un appareil change, sinon toutes les 5 min
                 cur, active = _plug_signature()
-                if cur != sig or time.time() - t_ports > 30:
+                if cur != sig or time.time() - t_ports > pace.every(300, 3600):
                     ports, sig, t_ports = read_ports(), cur, time.time()
                 hw = {"battery": read_battery(), "ts": time.time(), "usbc": active, "iphone": iphone_poll(active)}
                 hw.update(ports)
                 self.state.set(hw=hw)
             except Exception as e:  # noqa: BLE001
                 errlog.report("batterie et ports", e)
-            import pace
             pace.sleep(self.every, 15)
 
 
-def _plug_signature() -> tuple[bytes, list[dict]]:
-    """Empreinte bon marché (~10 ms) de ce qui est branché, et l'état de chaque port USB-C (relu toutes les 3 s).
+def _plug_signature() -> tuple[list, list[dict]]:
+    """Empreinte de ce qui est branché, et l'état de chaque port USB-C (relu toutes les 3 s).
 
     Un téléphone en charge seule (verrouillé, ou câble sans données) n'apparaît pas en USB : seul son port
-    passe « ConnectionActive = Yes », avec le transport « CC ». C'est ce qui permet de dire sur quel port il est.
+    passe « ConnectionActive », avec le transport « CC ». C'est ce qui permet de dire sur quel port il est.
     """
-    names = b"\n".join(ln.split(b"<class")[0].strip() for ln in
-                        _run(["/usr/sbin/ioreg", "-r", "-c", "IOUSBHostDevice", "-d", "1"], timeout=5).splitlines() if b"+-o" in ln)
-    txt = _run(["/usr/sbin/ioreg", "-r", "-k", "ConnectionActive", "-d", "1"], timeout=5).decode(errors="replace")
-    ports = []
-    for block in txt.split("+-o ")[1:]:
-        n = re.search(r'"PortNumber" = (\d+)', block)
-        a = re.search(r'"ConnectionActive" = (Yes|No)', block)
-        if not (n and a):
-            continue
-        tr = re.search(r'"TransportsActive" = \(([^)]*)\)', block)
-        ports.append({"port": int(n.group(1)), "active": a.group(1) == "Yes",
-                      "transports": re.findall(r'"([^"]+)"', tr.group(1)) if tr else []})
-    ports.sort(key=lambda x: x["port"])
-    sig = names + "".join(f"{x['port']}{int(x['active'])}{','.join(x['transports'])};" for x in ports).encode()
-    return sig, ports
+    usb = sorted((d.get("IORegistryEntryName") or "", d.get("locationID") or 0) for d in services("IOUSBHostDevice"))
+    ports = sorted(({"port": d["PortNumber"], "active": bool(d.get("ConnectionActive")),
+                     "transports": list(d.get("TransportsActive") or [])}
+                    for d in services(key="ConnectionActive") if isinstance(d.get("PortNumber"), int)), key=lambda p: p["port"])
+    return [usb, ports], ports
