@@ -26,6 +26,37 @@ def _run(cmd: list[str], timeout=8) -> bytes:
         return b""
 
 
+_apple_cache: dict = {"t": 0.0, "v": None}
+
+
+def apple_sp_capacity() -> int | None:
+    """« Capacité maximum » telle que macOS la donne (system_profiler, la même source que Réglages). Relue toutes les 10 min."""
+    if time.time() - _apple_cache["t"] < 600:
+        return _apple_cache["v"]
+    val = None
+    try:
+        out = json.loads(_run(["/usr/sbin/system_profiler", "-json", "SPPowerDataType"], timeout=15) or b"{}")
+        for blk in out.get("SPPowerDataType") or []:
+            h = blk.get("sppower_battery_health_info") or {}
+            m = str(h.get("sppower_battery_health_maximum_capacity") or "").strip().rstrip("%").strip()
+            if m.isdigit():
+                val = int(m)
+    except Exception:  # noqa: BLE001
+        val = None
+    _apple_cache.update(t=time.time(), v=val)
+    return val
+
+
+def apple_health_pct(sp_pct, nominal, design) -> int | None:
+    """Le chiffre de Réglages > Batterie. Priorité à la valeur donnée par macOS ; à défaut, NominalChargeCapacity / DesignCapacity.
+    On n'utilise JAMAIS la clé MaxCapacity du registre : sur Apple Silicon elle vaut toujours 100 (c'est un pourcentage de charge)."""
+    if isinstance(sp_pct, int) and 0 < sp_pct <= 110:
+        return sp_pct
+    if isinstance(nominal, int) and isinstance(design, int) and design > 0 and nominal > 0:
+        return min(100, round(100 * nominal / design))
+    return None
+
+
 def read_battery() -> dict | None:
     d = next(iter(services("AppleSmartBattery")), None)
     if not d:
@@ -68,7 +99,7 @@ def read_battery() -> dict | None:
         # mesure brute du jour (varie avec la température et la charge) : sert à la courbe d'usure
         "health_pct": round(100 * full / design, 1) if design and full else None,
         # le chiffre affiché par Apple (Réglages > Batterie > Capacité maximale) : valeur lissée par macOS
-        "apple_pct": d.get("MaxCapacity") if isinstance(d.get("MaxCapacity"), int) and 0 < d.get("MaxCapacity") <= 110 else None,
+        "apple_pct": apple_health_pct(apple_sp_capacity(), bd.get("NominalChargeCapacity"), design),
         "volts": volts / 1000 if volts else None,
         "amps": amps / 1000 if isinstance(amps, int) else None,
         "watts": round(volts * amps / 1e6, 2) if volts and isinstance(amps, int) else None,

@@ -577,5 +577,24 @@ class CheckupFix(unittest.TestCase):
         self.assertIn('"/api/tool"', (WEB / "app.js").read_text().split("async function post")[0])
 
 
+class BatteryHealth(unittest.TestCase):
+    """La capacité maximale affichée doit être celle de Réglages Système, jamais la clé MaxCapacity (toujours 100)."""
+
+    def test_uses_apple_value_first(self):
+        import hw
+        self.assertEqual(hw.apple_health_pct(85, 3725, 4382), 85)
+
+    def test_fallback_nominal_over_design(self):
+        import hw
+        self.assertEqual(hw.apple_health_pct(None, 3725, 4382), 85)    # MacBook Air : brut 82,3 %, Apple 85 %
+        self.assertEqual(hw.apple_health_pct(None, 9999, 5103), 100)   # jamais au-dessus de 100
+
+    def test_never_reads_max_capacity_key(self):
+        src = (SRC / "hw.py").read_text()
+        self.assertNotIn('d.get("MaxCapacity")', src)
+        import hw
+        self.assertIsNone(hw.apple_health_pct(None, None, 4382))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

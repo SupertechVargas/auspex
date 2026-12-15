@@ -1,5 +1,8 @@
 # Journal des versions
 
+## 6.2 (15 décembre 2026)
+- Batterie : la « capacité maximale » affichée est maintenant celle de Réglages Système (elle restait bloquée à 100 % sur certains Mac).
+
 ## 6.1 (15 décembre 2026)
 Retour au but premier : le stockage et la mémoire.
 
