@@ -255,7 +255,7 @@
     "Pression": "Pressure",
     "Écriture sur le SSD": "Writing to the SSD",
     "Compression": "Compression",
-    "Récupérable en fermant des applis": "Recoverable by quitting apps",
+    "Occupé par des applis endormies": "Used by idle apps",
     "Que faire maintenant": "What to do now",
     "Comprendre ta mémoire": "Understanding your memory",
     "clique sur un sujet": "click a topic",
