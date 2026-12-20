@@ -377,6 +377,29 @@ class Web(unittest.TestCase):
             ids += re.findall(r'\["([a-z][a-z0-9-]+)", (?:"|\{)', src)
         self.assertEqual(len(ids), len(set(ids)), "identifiants de widgets en double")
 
+    DETAIL_WIDGETS = ("apps", "cores", "ssd-health", "battery-detail", "net-detail", "mem-detail", "uptime")
+
+    def test_detail_widgets_exist_and_are_bilingual(self):
+        """Les 7 widgets détaillés : un fichier chacun, nom et description en français et anglais, sans réseau."""
+        for wid in self.DETAIL_WIDGETS:
+            f = WEB / "widgets" / (wid + ".js")
+            self.assertTrue(f.exists(), f"{wid}.js manquant")
+            src = f.read_text(encoding="utf-8")
+            self.assertIn(f'id: "{wid}"', src)
+            self.assertRegex(src, r"name: \{ fr: \"[^\"]+\", en: \"[^\"]+\" \}", wid)
+            self.assertRegex(src, r"description: \{ fr: \"[^\"]+\", en: \"[^\"]+\" \}", wid)
+            self.assertNotRegex(src, r"\b(fetch|XMLHttpRequest|WebSocket|eval)\(", f"{wid} : appel interdit")
+
+    def test_detail_widgets_escape_dynamic_text(self):
+        """Tout nom venu du Mac (application, interface) passe par api.esc avant d'entrer dans le HTML."""
+        src = (WEB / "widgets" / "apps.js").read_text(encoding="utf-8") if (WEB / "widgets" / "apps.js").exists() else ""
+        self.assertIn("api.esc(", src)
+        for wid in self.DETAIL_WIDGETS:
+            f = WEB / "widgets" / (wid + ".js")
+            if f.exists():
+                self.assertNotRegex(f.read_text(encoding="utf-8"), r"innerHTML\s*=\s*[^;]*\$\{\s*(a|app|s)\.name\s*\}",
+                                    f"{wid} : nom non échappé")
+
     def test_no_duplicate_names(self):
         """Deux fonctions du même nom dans app.js : la seconde écrase la première sans aucune erreur."""
         js = (WEB / "app.js").read_text(encoding="utf-8")

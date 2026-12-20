@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 6.4 (20 décembre 2026)
+- 7 nouveaux widgets détaillés pour la Vue d'ensemble (Personnaliser > ajouter) : Applications gourmandes, Cœurs en détail (charge et fréquence de chaque cœur), Santé du SSD (usure, réserve, To écrits, heures, erreurs), Batterie en détail (santé, cycles, Wh, puissance, chargeur), Réseau en détail (débits, latences, instabilité, pertes), Mémoire en détail (RAM, swap, pression, mémoire graphique, swap écrit) et Allumé depuis.
+- Chiffres lus uniquement dans les mesures déjà présentes : aucun nouvel accès au Mac, aucune action possible depuis ces widgets.
+- Revue de code et de sécurité (skills ECC) : aucun secret, aucune donnée personnelle, aucun `eval`, tous les noms venus du Mac sont échappés.
+
 ## 6.3 (15 décembre 2026)
 - Doublons : analyse automatique en fond (chaque jour par défaut, réglable), à faible priorité et seulement quand Auspex n'est pas regardé. Les fichiers inchangés ne sont jamais relus (mémoire des empreintes). Seuls des fichiers identiques octet pour octet sont proposés, une copie est toujours gardée, tout part à la Corbeille.
 - Taille minimale d'un doublon réglable (100 Ko, 1 Mo, 10 Mo, 100 Mo) dans Réglages.
