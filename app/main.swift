@@ -43,13 +43,31 @@ func authed(_ url: URL) -> URLRequest {
     return r
 }
 
+/// Clé de signature des actions sensibles : tirée à chaque lancement, connue de l'app et de son serveur seulement.
+let actionKey: String = {
+    var b = [UInt8](repeating: 0, count: 32)
+    guard SecRandomCopyBytes(kSecRandomDefault, b.count, &b) == errSecSuccess else { fatalError("aléa indisponible") }
+    return b.map { String(format: "%02x", $0) }.joined()
+}()
+
+/// « horodatage.nonce.HMAC » sur le chemin et le corps exacts de la demande (vérifié par authz.py).
+func signAction(path: String, body: String) -> String {
+    let ts = String(Int(Date().timeIntervalSince1970))
+    let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    let digest = SHA256.hash(data: Data(body.utf8)).map { String(format: "%02x", $0) }.joined()
+    let mac = HMAC<SHA256>.authenticationCode(for: Data([ts, nonce, path, digest].joined(separator: "\n").utf8),
+                                              using: SymmetricKey(data: Data(actionKey.utf8)))
+    return "\(ts).\(nonce)." + mac.map { String(format: "%02x", $0) }.joined()
+}
+
 final class AuthBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var app: AppDelegate?
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
-        let reason = String(((m.body as? String) ?? "confirmer cette action").prefix(140))
-        guard let app = app else { return replyHandler(false, nil) }
-        app.confirmAction(reason) { ok in replyHandler(ok, nil) }
+        guard let app = app, let req = m.body as? [String: String], let path = req["path"], let body = req["body"]
+        else { return replyHandler(false, nil) }
+        let reason = String((req["reason"] ?? "confirmer cette action").prefix(140))
+        app.confirmAction(reason) { ok in replyHandler(ok ? signAction(path: path, body: body) : false, nil) }
     }
 }
 
@@ -240,7 +258,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             p.arguments = ["-I", "-B", codeDir.appendingPathComponent("server.py").path, "--log", logsDir.path, "--no-browser"]
             p.currentDirectoryURL = codeDir
             var env = ProcessInfo.processInfo.environment
-            env["AUSPEX_TOKEN"] = accessToken
+            env.removeValue(forKey: "AUSPEX_TOKEN")   // jamais dans l'environnement : « ps » le montrerait
+            env["AUSPEX_APP"] = "1"
             env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
             p.environment = env
             let logs = logsDir
@@ -250,7 +269,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let h = try? FileHandle(forWritingTo: logURL) { p.standardOutput = h; p.standardError = h }
             // Si le serveur s'arrête tout seul (plantage), on le relance : au plus 5 fois en 5 minutes.
             p.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.serverDied() } }
+            let stdin = Pipe()
+            p.standardInput = stdin
             do { try p.run() } catch { return done(false) }
+            try? stdin.fileHandleForWriting.write(contentsOf: Data("\(accessToken)\n\(actionKey)\n".utf8))
+            try? stdin.fileHandleForWriting.close()
             self.server = p
             var tries = 0
             func wait() {

@@ -8,6 +8,8 @@ Le serveur est lancé en mode démo (données simulées) sur un port libre : rie
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -56,6 +58,129 @@ class Settings(unittest.TestCase):
         c = self.s.clean({"interval_ms": 1000, "history_days": 30, "thresholds": {"cpu_temp": [80, 95]}})
         self.assertEqual(c["interval_ms"], 1000)
         self.assertEqual(c["thresholds"]["cpu_temp"], [80, 95])
+
+
+class ActionSignature(unittest.TestCase):
+    """Lancé par l'app, le serveur exige pour chaque action sensible une signature que seule l'app peut faire (après Touch ID)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.port, cls.token, cls.key = free_port(), secrets.token_urlsafe(32), secrets.token_hex(32)
+        env = {k: v for k, v in os.environ.items() if k != "AUSPEX_TOKEN"}
+        env["AUSPEX_APP"] = "1"
+        cls.proc = subprocess.Popen([sys.executable, "-I", "-B", str(SRC / "server.py"), "--demo", "--no-browser",
+                                     "--port", str(cls.port)], env=env, stdin=subprocess.PIPE,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cls.proc.stdin.write(f"{cls.token}\n{cls.key}\n".encode())
+        cls.proc.stdin.close()
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", cls.port), 0.2).close()
+                return
+            except OSError:
+                time.sleep(0.1)
+        raise RuntimeError("serveur non démarré")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(10)
+
+    def sign(self, path, body, ts=None, nonce=None):
+        ts, nonce = str(int(ts or time.time())), nonce or secrets.token_hex(16)
+        msg = "\n".join([ts, nonce, path, hashlib.sha256(body).hexdigest()]).encode()
+        return f"{ts}.{nonce}." + hmac.new(self.key.encode(), msg, hashlib.sha256).hexdigest()
+
+    def post(self, path, body, sig=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {"X-Auspex-Token": self.token, "Content-Type": "application/json"}
+        if sig:
+            h["X-Auspex-Action"] = sig
+        c.request("POST", path, body, h)
+        return c.getresponse().status
+
+    def test_token_alone_is_not_enough(self):
+        self.assertEqual(self.post("/api/trash", b'{"ids":[]}'), 403)
+
+    def test_signed_action_passes_once(self):
+        body = b'{"ids":[]}'
+        sig = self.sign("/api/trash", body)
+        self.assertEqual(self.post("/api/trash", body, sig), 200)
+        self.assertEqual(self.post("/api/trash", body, sig), 403, "signature rejouée")
+
+    def test_signature_bound_to_path_body_and_time(self):
+        body = b'{"ids":[]}'
+        self.assertEqual(self.post("/api/trash", b'{"ids":["i1"]}', self.sign("/api/trash", body)), 403)
+        self.assertEqual(self.post("/api/purge", body, self.sign("/api/trash", body)), 403)
+        self.assertEqual(self.post("/api/trash", body, self.sign("/api/trash", body, ts=time.time() - 600)), 403)
+
+    def test_harmless_action_needs_no_signature(self):
+        self.assertEqual(self.post("/api/scan", b"{}"), 200)
+
+    def test_same_list_as_the_interface(self):
+        import authz
+        js = (WEB / "app.js").read_text(encoding="utf-8").split("const SENSITIVE", 1)[1].split("};", 1)[0]
+        self.assertEqual(set(re.findall(r'"(/api/[a-z0-9/_-]+)":', js)), set(authz.SENSITIVE))
+
+    def test_token_never_in_server_environment(self):
+        swift = (ROOT / "app" / "main.swift").read_text(encoding="utf-8")
+        self.assertNotIn('env["AUSPEX_TOKEN"]', swift)
+
+
+class AuditFixes(unittest.TestCase):
+    def test_hardlinks_and_clones_are_not_duplicates(self):
+        import dupes
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d).resolve()
+            (home / "Documents").mkdir()
+            a = home / "Documents" / "a.bin"
+            a.write_bytes(os.urandom(2 * 1024 * 1024))
+            os.sync()
+            os.link(a, home / "Documents" / "lien.bin")
+            subprocess.run(["/bin/cp", "-c", str(a), str(home / "Documents" / "clone.bin")], check=True)
+            old = dupes.HOME, dict(dupes._cfg)
+            dupes.HOME = home
+            dupes.configure(1024, None)
+            try:
+                self.assertEqual(dupes.find_groups(), [])
+                (home / "Documents" / "copie.bin").write_bytes(a.read_bytes())
+                os.sync()
+                g = dupes.find_groups()
+                self.assertEqual([len(x["files"]) for x in g], [2], "la vraie copie reste un doublon")
+            finally:
+                dupes.HOME = old[0]
+                dupes._cfg.update(old[1])
+
+    def test_swap_thresholds_follow_the_ram(self):
+        import checkup
+        self.assertEqual(checkup.swap_limits([2, 6], 8 * 1024 ** 3), [4, 8])
+        self.assertEqual(checkup.swap_limits([2, 6], 16 * 1024 ** 3), [2, 6])
+        self.assertEqual(checkup.swap_limits([3, 9], 8 * 1024 ** 3), [3, 9], "un réglage choisi est respecté")
+
+    def test_purge_is_not_sold_as_memory(self):
+        import checkup
+        self.assertEqual(checkup.FIXES["Saturation de la mémoire"]["kind"], "go")
+
+    def test_readme_names_every_network_exit(self):
+        r = (ROOT / "README.md").read_text(encoding="utf-8")
+        for word in ("1.1.1.1", "GitHub", "softwareupdate"):
+            self.assertIn(word, r)
+
+    def test_new_storage_targets(self):
+        import actions
+        self.assertIn(".ollama/models", [c[0] for c in actions.DEV_CACHES])
+        self.assertIn("Library/Application Support/MobileSync/Backup", [c[0] for c in actions.PRIVATE_DIRS])
+
+    def test_guided_cleanup_and_incident_help(self):
+        for name in ("clean.js", "guide.js"):
+            src = (WEB / name).read_text(encoding="utf-8")
+            self.assertIn("esc(", src, name)
+            self.assertNotRegex(src, r"\bfetch\([^)]*POST", f"{name} : passer par post(), qui demande Touch ID")
+            self.assertIn(f'src="/{name}"', (WEB / "index.html").read_text(encoding="utf-8"))
+            self.assertIn(f'"/{name}"', (SRC / "server.py").read_text(encoding="utf-8"))
+        clean = (WEB / "clean.js").read_text(encoding="utf-8")
+        self.assertIn('post("/api/trash"', clean)
+        self.assertNotRegex(clean, r'type="checkbox"[^>]*\bchecked\b', "rien n'est coché d'office")
 
 
 class Server(unittest.TestCase):
@@ -400,6 +525,12 @@ class Web(unittest.TestCase):
                 self.assertNotRegex(f.read_text(encoding="utf-8"), r"innerHTML\s*=\s*[^;]*\$\{\s*(a|app|s)\.name\s*\}",
                                     f"{wid} : nom non échappé")
 
+    def test_memory_used_excludes_file_cache(self):
+        """« Occupés » = applis + réservée + compressée (comme Moniteur d'activité), jamais total - libre : le cache de fichiers se libère seul."""
+        js = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertNotRegex(js, r'total\s*-\s*part\("free"\)', "le cache de fichiers est compté comme occupé")
+        self.assertRegex(js, r'part\("app"\)\s*\+\s*part\("wired"\)\s*\+\s*part\("compressed"\)')
+
     def test_no_duplicate_names(self):
         """Deux fonctions du même nom dans app.js : la seconde écrase la première sans aucune erreur."""
         js = (WEB / "app.js").read_text(encoding="utf-8")
@@ -665,7 +796,7 @@ class CheckupFix(unittest.TestCase):
     def test_each_alert_has_a_fix(self):
         import checkup
         for title, kind in (("Espace libre", "clean"), ("Protections de macOS", "tool"),
-                            ("Saturation de la mémoire", "tool"), ("Plantages et redémarrages (30 j)", "go"),
+                            ("Saturation de la mémoire", "go"), ("Plantages et redémarrages (30 j)", "go"),
                             ("Coupures (7 j)", "go"), ("Time Machine", "open"), ("Mises à jour de macOS", "open")):
             self.assertEqual(checkup.fix_for(title)["kind"], kind, title)
         self.assertIsNone(checkup.fix_for("Usure"))

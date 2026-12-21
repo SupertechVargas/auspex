@@ -4,7 +4,7 @@
 
 Tableau de bord temps réel et boîte à outils de maintenance pour Mac Apple Silicon : températures, charge de chaque cœur, mémoire, stockage, réseau, watts entrants et consommés, santé de la batterie et du SSD, ports USB-C et appareils branchés (iPhone compris), nettoyage par la Corbeille, désinstalleur d'applis, restes d'applis supprimées, doublons, mises à jour des applis, contrôle anti-logiciels malveillants, connexions réseau par appli, historique sur 30 jours, diagnostic des plantages, bilan de santé noté sur 100 et rapport de maintenance en PDF.
 
-- **Local uniquement** : rien de personnel n'est envoyé sur Internet. Seules sorties : le test de débit (si tu le lances) et la lecture des flux de mise à jour publiés par les éditeurs de tes applis, comme le font les applis elles-mêmes.
+- **Tes données restent sur le Mac** : rien de personnel n'est envoyé. Sorties réseau : une mesure de latence en continu vers 1.1.1.1 (ou le serveur choisi dans Réglages) et la résolution de apple.com, la vérification de version sur GitHub, `softwareupdate` (Apple) pendant le bilan, les flux de mise à jour de tes applis, et le test de débit si tu le lances.
 - **Prudent** : tout ce qu'Auspex nettoie part à la Corbeille ; Touch ID protège l'ouverture et les actions.
 - **Sans dépendance** : Python 3 de macOS, Swift et les frameworks d'Apple. Aucun paquet à installer.
 

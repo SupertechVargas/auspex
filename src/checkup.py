@@ -25,12 +25,27 @@ TRASHABLE_CATS = ("caches", "logs", "installers", "dev")
 FIXES = {
     "Espace libre": {"kind": "clean", "label": "Nettoyer"},
     "Protections de macOS": {"kind": "tool", "id": "firewall", "label": "Activer le coupe-feu"},
-    "Saturation de la mémoire": {"kind": "tool", "id": "purge", "then": "memory", "label": "Libérer la mémoire"},
+    "Saturation de la mémoire": {"kind": "go", "id": "memory", "label": "Voir les applis"},
     "Plantages et redémarrages (30 j)": {"kind": "go", "id": "diag", "label": "Voir les causes"},
     "Coupures (7 j)": {"kind": "go", "id": "diag", "label": "Voir les coupures"},
     "Time Machine": {"kind": "open", "id": "timemachine", "label": "Ouvrir Time Machine"},
     "Mises à jour de macOS": {"kind": "open", "id": "update", "label": "Installer"},
 }
+
+
+def swap_limits(pair: list, ram: int | None) -> list:
+    """Sur un Mac de 8 Go, macOS utilise le swap en temps normal : les seuils d'origine y sont doublés.
+    Un seuil choisi dans les Réglages est respecté tel quel."""
+    return [4, 8] if list(pair) == [2, 6] and ram and ram <= 8.5 * 1024 ** 3 else list(pair)
+
+
+def backup_age_days(last: str | None, now: float | None = None) -> int | None:
+    """Âge en jours d'une date « AAAA-MM-JJ HH:MM » ; None si on ne la connaît pas."""
+    try:
+        t = time.mktime(time.strptime(last or "", "%Y-%m-%d %H:%M"))
+    except ValueError:
+        return None
+    return int(((now or time.time()) - t) // 86400)
 
 
 def fix_for(title: str) -> dict | None:
@@ -163,7 +178,7 @@ class Checkup:
         reps = diag.summary(30)
         jets = reps["count"].get("memory", 0)
         swap = ts7.get("swap_max_gb") or ((snap.get("mem") or {}).get("swap_used") or 0) / 1024 ** 3
-        sw = th.get("swap_gb", [2, 6])
+        sw = swap_limits(th.get("swap_gb", [2, 6]), (snap.get("mem") or {}).get("total"))
         st_ = "bad" if swap >= sw[1] else "warn" if swap >= sw[0] or jets >= 3 else "ok"
         add("Mémoire", "Saturation de la mémoire", st_,
             f"swap max {swap:.1f} Go · {jets} saturation(s) en 30 j".replace(".", ",", 1),
@@ -236,10 +251,12 @@ class Checkup:
 
         # 11. Sauvegarde Time Machine
         tm = time_machine()
-        st_ = "ok" if tm.get("configured") else "warn"
+        old = backup_age_days(tm.get("last")) if tm.get("configured") else None
+        st_ = "ok" if tm.get("configured") and (old is None or old <= 30) else "warn"
         add("Sauvegarde", "Time Machine", st_,
             ("configurée" + (f", dernière : {tm['last']}" if tm.get("last") else "")) if tm.get("configured") else "aucune sauvegarde configurée",
             "Rien à faire." if st_ == "ok" else
+            f"Dernière sauvegarde il y a {old} jours : rebranche le disque de sauvegarde." if old else
             "Sans sauvegarde, une panne du SSD fait tout perdre. Branche un disque externe et active Time Machine : Réglages Système → Général → Time Machine.",
             0 if st_ == "ok" else 5)
 

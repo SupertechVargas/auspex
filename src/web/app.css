@@ -725,3 +725,20 @@ details.fold[open] > summary { margin-bottom: 12px; }
 
 @media (max-width: 760px) { .care-grid { grid-template-columns: 1fr; } }
 .media-card { margin-top: 16px; } .media-card .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+
+/* Nettoyage guidé (Bilan) */
+.cl-head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.cl-head .bar { flex: 1; }
+.cl-total b { display: block; font: 700 28px var(--font-d); font-variant-numeric: tabular-nums; color: var(--ink); }
+.cl-total small { color: var(--ink-2); }
+.cl-steps { list-style: none; margin: 0 0 14px; padding: 0; }
+.cl-steps li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto 80px; gap: 10px; align-items: center; padding: 5px 0; color: var(--ink-2); }
+.cl-steps i { width: 9px; height: 9px; border-radius: 50%; background: var(--sunk); }
+.cl-steps .cl-now { color: var(--ink); font-weight: 600; }
+.cl-steps .cl-now i { background: var(--cobalt); animation: cl-pulse 1.2s ease-in-out infinite; }
+.cl-steps .cl-done i { background: var(--teal); }
+.cl-items { max-height: 320px; overflow: auto; margin-bottom: 12px; }
+.cl-items label { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 0; }
+.cl-items small { display: block; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes cl-pulse { 50% { transform: scale(1.5); opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .cl-steps .cl-now i { animation: none; } }

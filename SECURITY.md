@@ -19,6 +19,7 @@ Auspex peut déplacer des fichiers à la Corbeille, fermer des applis et lancer 
 - Le désinstalleur n'accepte que des identifiants d'appli bien formés et ne cherche que des noms exacts.
 
 ## Touch ID
+- Lancé par l'app, le serveur exige pour chaque action sensible une signature faite par l'app après Touch ID (liée au chemin, au contenu et à l'heure, utilisable une fois). Jeton et clé passent par l'entrée standard, pas par l'environnement. Lancé depuis le Terminal (`start.command`), il n'y a pas de Touch ID : seul le jeton est exigé.
 - Avec « Verrouiller avec Touch ID » (activé par défaut), l'ouverture de la fenêtre et chaque action qui modifie le Mac demandent Touch ID (ou le mot de passe de session). Une confirmation vaut 30 secondes.
 - Auspex se reverrouille quand tu fermes la fenêtre, verrouilles l'écran ou mets le Mac en veille.
 - Limite honnête : ce verrou protège contre quelqu'un qui utiliserait ton Mac déverrouillé. Il ne protège pas contre un programme malveillant qui tournerait déjà sous ton compte : celui-là pourrait de toute façon toucher à tes fichiers directement.

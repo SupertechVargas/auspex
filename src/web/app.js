@@ -132,13 +132,14 @@ const SENSITIVE = {
 };
 async function post(path, body = {}) {
   const auth = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.auspexAuth;
+  const payload = JSON.stringify(body), headers = { "Content-Type": "application/json", "X-Auspex-Token": TOKEN };
   if (auth && SENSITIVE[path]) {
-    let ok = false;
-    try { ok = await auth.postMessage(SENSITIVE[path]); } catch (e) { ok = false; }
-    if (!ok) { toast("Action annulée : identité non confirmée.", "err"); throw new Error("auth"); }
+    let sig = false;   // l'app confirme (Touch ID) puis signe ce chemin et ce corps précis ; le serveur vérifie
+    try { sig = await auth.postMessage({ reason: SENSITIVE[path], path, body: payload }); } catch (e) { sig = false; }
+    if (!sig) { toast("Action annulée : identité non confirmée.", "err"); throw new Error("auth"); }
+    headers["X-Auspex-Action"] = sig;
   }
-  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Auspex-Token": TOKEN },
-                                body: JSON.stringify(body) });
+  const r = await fetch(path, { method: "POST", headers, body: payload });
   if (r.status === 403) { toast("Accès refusé : ouvre Auspex depuis son icône (ou relance start.command).", "err"); throw new Error("403"); }
   return r.json();
 }
@@ -644,7 +645,7 @@ async function memClean() {
   if (doPurge) {
     res.txt = T("Vidage du cache (macOS demande ton mot de passe)…", "Clearing the cache (macOS asks for your password)…");
     const r = await post("/api/purge", { confirm: "PURGE" });
-    purgeTxt = r.ok ? T(` Cache vidé : ${fmtBytes(Math.max(0, r.freed))} rendus disponibles pour l'instant.`, ` Cache cleared: ${fmtBytes(Math.max(0, r.freed))} made available for now.`)
+    purgeTxt = r.ok ? T(` Cache de fichiers vidé (ce n'est pas de la mémoire d'applis : macOS le recharge).`, ` File cache cleared (not app memory: macOS reloads it).`)
       : T(` Cache non vidé (${r.msg}).`, ` Cache not cleared (${r.msg}).`);
     await sleep(2000);
   }
@@ -961,13 +962,13 @@ function renderViz() {
   const st = memState(); if (!st || !st.im) return;
   const part = k => (st.im.parts.find(x => x.key === k) || {}).bytes || 0;
   const total = st.total, swapRate = st.swapRate, cand = cleanCandidates(st), gain = cand.reduce((t, a) => t + a.rss, 0);
-  const used = total - part("free");
+  const used = part("app") + part("wired") + part("compressed");   // comme Moniteur d'activité : le cache de fichiers se libère seul
   if (memViz === "A" && vz.a) {
     const n = vz.a.n, top = st.apps.slice(0, 3).map(a => a.name).join(", ");
     n.app.w.txt = fmtBytes(part("app")); n.app.sub.txt = top || "—";
     const gib = b => `${nf(b / GiB, 1)} ${U.G}`;
     n.ram.t.txt = `RAM · ${Math.round(total / GiB)} ${U.G}`; n.ram.w.txt = T(`${gib(used)} occupés`, `${gib(used)} in use`);
-    n.ram.sub.txt = T(`dont ${fmtBytes(part("wired"))} réservés par macOS`, `incl. ${fmtBytes(part("wired"))} reserved by macOS`);
+    n.ram.sub.txt = T(`dont ${fmtBytes(part("wired"))} réservés par macOS · hors cache ${fmtBytes(part("cached"))}`, `incl. ${fmtBytes(part("wired"))} reserved by macOS · excl. ${fmtBytes(part("cached"))} cache`);
     n.comp.w.txt = fmtBytes(part("compressed")); n.comp.sub.txt = T(`loge ${fmtBytes(st.im.compressed_raw)} de données`, `holds ${fmtBytes(st.im.compressed_raw)} of data`);
     n.cache.w.txt = fmtBytes(part("cached")); n.cache.sub.txt = T("se libère tout seul", "frees itself");
     n.swap.w.txt = fmtBytes(st.m.swap_used || 0);
@@ -1332,7 +1333,7 @@ $("#purge-btn").addEventListener("click", async () => {
   try {
     const r = await post("/api/purge", { confirm: "PURGE" });
     if (r.ok) {
-      const msg = `Mémoire libre : ${fmtBytes(r.before.free)} → <b>${fmtBytes(r.after.free)}</b> (<span class="freed">+${fmtBytes(Math.max(0, r.freed))}</span>). Cache de fichiers : ${fmtBytes(r.before.cache)} → ${fmtBytes(r.after.cache)}.`;
+      const msg = `Cache de fichiers : ${fmtBytes(r.before.cache)} → <b>${fmtBytes(r.after.cache)}</b>. Ce n'est pas de la mémoire reprise aux applis : macOS recharge ce cache.`;
       out.innerHTML = msg + " Regarde la pression mémoire : c'est elle qui compte, et elle bouge peu."; out.hidden = false;
       toast(msg, "ok", 10000);
     } else toast(esc(r.msg), "err");
@@ -1482,7 +1483,7 @@ async function runTool(t, b) {
     const r = await post("/api/tool", { id: t.id, confirm: t.id });
     let html = esc(r.msg || "");
     if (t.id === "purge" && r.ok) {
-      html = `Mémoire libre : ${fmtBytes(r.before.free)} → <b>${fmtBytes(r.after.free)}</b> (<span class="freed">+${fmtBytes(Math.max(0, r.freed))}</span>). Cache de fichiers : ${fmtBytes(r.before.cache)} → ${fmtBytes(r.after.cache)}.`;
+      html = `Cache de fichiers : ${fmtBytes(r.before.cache)} → <b>${fmtBytes(r.after.cache)}</b>. Ce n'est pas de la mémoire reprise aux applis : macOS recharge ce cache.`;
       loadVm();
     }
     if (r.details && r.details.length) html += `<details><summary class="meta">Détails techniques</summary><ul>${r.details.map(d => `<li>${esc(d)}</li>`).join("")}</ul></details>`;
@@ -1719,9 +1720,8 @@ function loadDiagReps() {
   const reps = diagData.reports.filter(r => diagFilter === "all" || r.kind === diagFilter);
   $("#dg-reps").innerHTML = reps.length ? reps.slice(0, 60).map(r => `<div class="ev"><i class="dot ${KIND_DOT[r.kind] || "info"}"></i>
       <span>${esc(r.name)} · ${esc(r.label)}${r.detail ? `<small>${esc(r.detail)}</small>` : ""}</span>
-      <time>${esc(fdt(r.ts))} <button class="linkbtn" data-rts="${r.ts}">Afficher</button></time></div>`).join("")
+      <time>${esc(fdt(r.ts))} <button class="linkbtn" data-guide="${esc(r.kind)}" data-name="${esc(r.name)}" data-rts="${r.ts}">${T("Que faire ?", "What to do?")}</button></time></div>`).join("")
     : `<p class="empty">Aucun incident.</p>`;
-  $$("[data-rts]").forEach(b => b.addEventListener("click", () => post("/api/diag/reveal", { ts: +b.dataset.rts })));
 }
 
 // ---------------------------------------------------------------- bilan de santé
@@ -1744,6 +1744,7 @@ async function loadCheckup() {
       ${c.fix ? `<button class="ghost small ck-open" data-fix='${esc(JSON.stringify(c.fix))}'>${esc(T(c.fix.label, c.fix.label))}</button>` : ""}</div>`).join("");
   } else if (r && r.error) { $("#ck-list").innerHTML = `<p class="empty">Le bilan a échoué : ${esc(r.error)}</p>`; }
   else ckRing(0, C.line, "—", "");
+  if (typeof cleanReady === "function") cleanReady(!st.running && !!(r && r.score != null), r && r.score);
   if (st.stale && !ckAuto) { ckAuto = true; post("/api/checkup/start", {}).then(() => setTimeout(loadCheckup, 300)).catch(() => {}); }
   loadActions();
 }
@@ -1876,7 +1877,7 @@ async function openBoost() {
   if (!r.ok) { toast(esc(r.msg), "err"); return; }
   const gain = Math.max(0, r.freed);
   modal("Résultat", `<div class="bo-res">
-      <div>Mémoire libre en plus<b>${fmtBytes(gain)}</b></div>
+      <div>${r.purged === true ? "Pages libres en plus (cache compris)" : "Mémoire libre en plus"}<b>${fmtBytes(gain)}</b></div>
       <div>Pression avant<b>${nf(r.pressure_before)} %</b></div>
       <div>Pression après<b>${nf(r.pressure_after)} %</b></div></div>
       <p>${r.closed.length ? `Fermée(s) : ${r.closed.map(esc).join(", ")}.` : "Aucune appli fermée."}

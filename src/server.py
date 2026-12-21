@@ -55,6 +55,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # nécessaire avec « python3 -I »
 import actions
+import authz
 import hw  # noqa: E402
 import inventory  # noqa: E402
 import uninstall  # noqa: E402
@@ -72,7 +73,7 @@ STARTED = time.time()
 import settings  # noqa: E402
 
 IS_MAC = sys.platform == "darwin"
-VERSION = "6.4"
+VERSION = "6.5"
 
 DEFAULT_CONFIG = {
     "interval_ms": 1000,
@@ -521,7 +522,7 @@ def build_snapshot(st: State, cfg: dict) -> dict:
         if free_gb < th["disk_free_gb_min"]:
             alerts.append({"key": "disk_free", "level": "warn", "msg": f"Seulement {free_gb:.0f} Go libres sur le SSD"})
     if mem.get("swap_usage") is not None:
-        lvl(mem["swap_usage"] / 1024**3, th["swap_gb"], "swap", "Swap utilisé", " Go", "{:.1f}")
+        lvl(mem["swap_usage"] / 1024**3, checkup.swap_limits(th["swap_gb"], mem.get("ram_total")), "swap", "Swap utilisé", " Go", "{:.1f}")
     pl = mem.get("pressure_level")
     top = [a for a in ((inv or {}).get("top_apps") or []) if a.get("quittable")]
     who = f" : {top[0]['name']} prend le plus ({top[0]['rss'] / 1024**3:.1f} Go), la fermer libère le plus de place" if top else ""
@@ -747,7 +748,8 @@ STATIC = {"/app.css": "text/css; charset=utf-8", "/app.js": "application/javascr
           "/i18n.js": "application/javascript; charset=utf-8",
           "/tokens.css": "text/css; charset=utf-8", "/layouts.css": "text/css; charset=utf-8",
           "/boot.js": "application/javascript; charset=utf-8", "/layouts.js": "application/javascript; charset=utf-8",
-          "/icon.png": "image/png"}
+          "/icon.png": "image/png",
+          "/clean.js": "application/javascript; charset=utf-8", "/guide.js": "application/javascript; charset=utf-8"}
 WIDGET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}\.(js|css)$")
 
 
@@ -1046,7 +1048,7 @@ def make_handler(hub: Hub, ctx: dict):
                                        "auto_dupes_days": c.get("auto_dupes_days", 1),
                                        "thresholds": {k: c["thresholds"].get(k) for k in settings.THRESHOLDS}},
                             "choices": settings.CHOICES, "bounds": settings.THRESHOLDS,
-                            "app_mode": bool(os.environ.get("AUSPEX_TOKEN")), "version": VERSION})
+                            "app_mode": ctx["app_mode"], "version": VERSION})
             elif path == "/api/boost":
                 latest = ctx["latest"]() or {}
                 b = ((latest.get("hw") or {}).get("battery")) or {}
@@ -1136,12 +1138,16 @@ def make_handler(hub: Hub, ctx: dict):
                 return self._send(403, b"Jeton invalide", "text/plain")
             try:
                 n = min(int(self.headers.get("Content-Length") or 0), 64 * 1024)
-                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                raw = self.rfile.read(n) if n else b""
+                body = json.loads(raw or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError
             except Exception:  # noqa: BLE001
                 return self._json({"ok": False, "msg": "Requête illisible"}, 400)
             path = self.path.split("?")[0]
+            guard = ctx.get("guard")
+            if guard and path in authz.SENSITIVE and not guard.allow(path, raw, self.headers.get("X-Auspex-Action", "")):
+                return self._send(403, b"Action non confirmee", "text/plain")
 
             if path == "/api/scan":
                 started = scanner.start()
@@ -1190,7 +1196,7 @@ def make_handler(hub: Hub, ctx: dict):
                     saved = {}
                 else:
                     saved = settings.save(body.get("values") or {})
-                restart = bool(body.get("restart")) and bool(os.environ.get("AUSPEX_TOKEN"))
+                restart = bool(body.get("restart")) and ctx["app_mode"]
                 self._json({"ok": True, "saved": saved, "restarting": restart})
                 if restart:
                     # l'app relance aussitôt le serveur (même jeton) : les nouveaux réglages s'appliquent
@@ -1451,10 +1457,19 @@ def main():
         inv_reader.on_sample = hist.feed_apps
     threading.Thread(target=aggregator, args=(st, hub, cfg, log_dir, hist), daemon=True).start()
 
-    env_tok = os.environ.get("AUSPEX_TOKEN", "")
+    # Lancé par l'app : jeton et clé de signature arrivent par l'entrée standard (rien de visible avec « ps »).
+    app_mode = os.environ.get("AUSPEX_APP") == "1"
+    guard = None
+    if app_mode:
+        env_tok, key = sys.stdin.readline().strip(), sys.stdin.readline().strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", key):
+            sys.exit("Clé de signature absente : ouvre Auspex depuis son icône.")
+        guard = authz.Guard(key)
+    else:
+        env_tok = os.environ.get("AUSPEX_TOKEN", "")
     token = env_tok if re.fullmatch(r"[A-Za-z0-9_-]{32,128}", env_tok) else secrets.token_urlsafe(32)
     hw.IPHONE_BIN = find_bin("iphoneinfo")
-    ctx = {"token": token, "port": args.port, "cfg": cfg, "log_dir": log_dir, "leftovers": extras.Leftovers(),
+    ctx = {"token": token, "guard": guard, "app_mode": app_mode, "port": args.port, "cfg": cfg, "log_dir": log_dir, "leftovers": extras.Leftovers(),
            "scanner": actions.Scanner(), "uninstaller": uninstall.Uninstaller(), "disk_reader": disk_reader,
            "history": hist,
            "latest": lambda: hub.snap}

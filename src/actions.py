@@ -44,6 +44,8 @@ DEV_CACHES = [
     (".gradle/caches", "Cache Gradle", "Re-téléchargé au prochain build."),
     (".cargo/registry/cache", "Cache Cargo (Rust)", "Re-téléchargé au prochain build."),
     ("Library/Developer/Xcode/iOS DeviceSupport", "Symboles d'iPhone (Xcode)", "Recopiés au prochain branchement de l'iPhone."),
+    (".ollama/models", "Modèles Ollama", "Les modèles d'IA devront être re-téléchargés avec « ollama pull »."),
+    ("Library/Caches/Homebrew", "Cache Homebrew", "Re-téléchargé à la prochaine installation."),
     ("Library/iTunes/iPhone Software Updates", "Mises à jour d'iPhone (.ipsw)", "Retéléchargées par le Finder si besoin."),
 ]
 INSTALLER_EXT = {".dmg", ".pkg", ".iso", ".xip", ".mpkg"}
@@ -70,7 +72,7 @@ MAP_LIBRARY = [("Library/Application Support", "Données des applis"), ("Library
 SYSTEM_DIRS = [("/System/Volumes/Data/System/Library/AssetsV2", "Siri, dictée et modèles d'Apple"),
                ("/private/var", "Fichiers de travail de macOS"), ("/Library", "Bibliothèque commune")]
 # Lus seulement si tu as donné l'« Accès complet au disque » à Auspex.
-PRIVATE_DIRS = [(".Trash", "Corbeille"), ("Pictures/Photos Library.photoslibrary", "Photothèque"),
+PRIVATE_DIRS = [(".Trash", "Corbeille"), ("Library/Application Support/MobileSync/Backup", "Sauvegardes iPhone et iPad"), ("Pictures/Photos Library.photoslibrary", "Photothèque"),
                 ("Library/Messages", "Messages"), ("Library/Mail", "Mail"), ("Library/Containers", "Applis en bac à sable"),
                 ("Library/Group Containers", "Données partagées des applis")]
 KEEP_LOGS = {"DiagnosticReports", "Auspex", "CrashReporter"}        # utiles au Diagnostic : jamais touchés

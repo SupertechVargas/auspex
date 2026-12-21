@@ -497,8 +497,10 @@
             <button class="ghost" id="ck-report">Rapport de maintenance (PDF)</button>
           </div>
           <div class="scan-prog" id="ck-prog" hidden><div class="bar"><i id="ck-bar"></i></div><span id="ck-step"></span></div>
+          <div class="row-btns"><button class="primary" id="cl-start" hidden>Nettoyer mon Mac</button></div>
         </div>
       </div>
+      <div class="panel" id="cl-panel" hidden><h2>Nettoyage guidé</h2><div id="cl-body" aria-live="polite"></div></div>
       <div class="panel"><h2>Détail</h2><div id="ck-list"><p class="empty">Lance un bilan pour voir chaque point.</p></div></div>
       <div class="panel" id="prot-panel">
         <div class="panel-head"><h2>Protection contre les logiciels malveillants</h2>
@@ -645,5 +647,7 @@
 <script src="/dash.js"></script>
 <script src="/app.js"></script>
 <script src="/layouts.js"></script>
+<script src="/clean.js"></script>
+<script src="/guide.js"></script>
 </body>
 </html>

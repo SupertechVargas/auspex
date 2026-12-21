@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 6.5 (21 décembre 2026)
+- Bilan de santé : bouton « Nettoyer mon Mac », étape par étape, rien coché d'office, Corbeille et Touch ID, compteur et note mise à jour.
+- Diagnostic : bouton « Que faire ? » sur chaque incident (explication, rapport, mémoire, quitter l'appli).
+- Sécurité : Touch ID désormais exigé aussi par le serveur (actions signées par l'app) ; le jeton ne passe plus par l'environnement.
+- Chiffres : Mémoire sans le cache de fichiers ; doublons sans liens physiques ni clones ; la purge n'est plus présentée comme de la mémoire libérée.
+- Note de santé : seuils de swap adaptés aux Mac de 8 Go ; sauvegarde Time Machine de plus de 30 jours signalée.
+- Stockage : modèles Ollama, cache Homebrew, sauvegardes iPhone (mesurées, jamais proposées).
+- README : toutes les sorties réseau sont listées.
+
 ## 6.4 (20 décembre 2026)
 - 7 nouveaux widgets détaillés pour la Vue d'ensemble (Personnaliser > ajouter) : Applications gourmandes, Cœurs en détail (charge et fréquence de chaque cœur), Santé du SSD (usure, réserve, To écrits, heures, erreurs), Batterie en détail (santé, cycles, Wh, puissance, chargeur), Réseau en détail (débits, latences, instabilité, pertes), Mémoire en détail (RAM, swap, pression, mémoire graphique, swap écrit) et Allumé depuis.
 - Chiffres lus uniquement dans les mesures déjà présentes : aucun nouvel accès au Mac, aucune action possible depuis ces widgets.
