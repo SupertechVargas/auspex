@@ -60,6 +60,8 @@ def clean(raw: dict) -> dict:
         v = raw.get(k)
         if not isinstance(v, bool) and v in allowed:
             out[k] = v
+    if isinstance(raw.get("swap_manual"), bool):
+        out["swap_manual"] = raw["swap_manual"]      # vrai = seuils de swap choisis à la main, faux = automatiques
     th = raw.get("thresholds")
     if isinstance(th, dict):
         good = {}
@@ -76,6 +78,10 @@ def clean(raw: dict) -> dict:
 def save(new: dict) -> dict:
     cur = load()
     c = clean(new)
+    if c.get("swap_manual") is False:
+        # retour à l'automatique : le seuil de swap enregistré (même celui que l'écran renvoie tel quel) disparaît
+        c.get("thresholds", {}).pop("swap_gb", None)
+        cur.get("thresholds", {}).pop("swap_gb", None)
     if "thresholds" in c:
         cur.setdefault("thresholds", {}).update(c.pop("thresholds"))
     cur.update(c)
@@ -105,4 +111,5 @@ def apply(cfg: dict):
     cfg["auto_clean_days"] = s.get("auto_clean_days", DEFAULTS["auto_clean_days"])
     cfg["dupes_min_kb"] = s.get("dupes_min_kb", DEFAULTS["dupes_min_kb"])
     cfg["auto_dupes_days"] = s.get("auto_dupes_days", DEFAULTS["auto_dupes_days"])
+    cfg["swap_manual"] = s.get("swap_manual", False)
     cfg["thresholds"].update(s.get("thresholds", {}))

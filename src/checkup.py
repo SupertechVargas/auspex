@@ -33,9 +33,12 @@ FIXES = {
 }
 
 
-def swap_limits(pair: list, ram: int | None) -> list:
+def swap_limits(pair: list, ram: int | None, manual: bool | None = None) -> list:
     """Sur un Mac de 8 Go, macOS utilise le swap en temps normal : les seuils d'origine y sont doublés.
-    Un seuil choisi dans les Réglages est respecté tel quel."""
+    Un seuil choisi dans les Réglages est respecté tel quel, y compris 2/6 (manual=True).
+    Sans choix (manual faux ou inconnu), 2/6 enregistré par un ancien réglage vaut « automatique »."""
+    if manual:
+        return list(pair)
     return [4, 8] if list(pair) == [2, 6] and ram and ram <= 8.5 * 1024 ** 3 else list(pair)
 
 
@@ -178,7 +181,7 @@ class Checkup:
         reps = diag.summary(30)
         jets = reps["count"].get("memory", 0)
         swap = ts7.get("swap_max_gb") or ((snap.get("mem") or {}).get("swap_used") or 0) / 1024 ** 3
-        sw = swap_limits(th.get("swap_gb", [2, 6]), (snap.get("mem") or {}).get("total"))
+        sw = swap_limits(th.get("swap_gb", [2, 6]), (snap.get("mem") or {}).get("total"), cfg.get("swap_manual"))
         st_ = "bad" if swap >= sw[1] else "warn" if swap >= sw[0] or jets >= 3 else "ok"
         add("Mémoire", "Saturation de la mémoire", st_,
             f"swap max {swap:.1f} Go · {jets} saturation(s) en 30 j".replace(".", ",", 1),

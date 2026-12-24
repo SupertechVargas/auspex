@@ -73,7 +73,7 @@ STARTED = time.time()
 import settings  # noqa: E402
 
 IS_MAC = sys.platform == "darwin"
-VERSION = "6.5"
+VERSION = "6.5.1"
 
 DEFAULT_CONFIG = {
     "interval_ms": 1000,
@@ -522,7 +522,7 @@ def build_snapshot(st: State, cfg: dict) -> dict:
         if free_gb < th["disk_free_gb_min"]:
             alerts.append({"key": "disk_free", "level": "warn", "msg": f"Seulement {free_gb:.0f} Go libres sur le SSD"})
     if mem.get("swap_usage") is not None:
-        lvl(mem["swap_usage"] / 1024**3, checkup.swap_limits(th["swap_gb"], mem.get("ram_total")), "swap", "Swap utilisé", " Go", "{:.1f}")
+        lvl(mem["swap_usage"] / 1024**3, checkup.swap_limits(th["swap_gb"], mem.get("ram_total"), cfg.get("swap_manual")), "swap", "Swap utilisé", " Go", "{:.1f}")
     pl = mem.get("pressure_level")
     top = [a for a in ((inv or {}).get("top_apps") or []) if a.get("quittable")]
     who = f" : {top[0]['name']} prend le plus ({top[0]['rss'] / 1024**3:.1f} Go), la fermer libère le plus de place" if top else ""
@@ -1040,14 +1040,18 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json(build_report(ctx))
             elif path == "/api/settings":
                 c = ctx["cfg"]
+                ram = (((ctx["latest"]() or {}).get("mem")) or {}).get("total")
+                th_now = {k: c["thresholds"].get(k) for k in settings.THRESHOLDS}
+                th_now["swap_gb"] = checkup.swap_limits(th_now["swap_gb"], ram, c.get("swap_manual"))   # ce qui sert vraiment
                 self._json({"values": {"interval_ms": c["interval_ms"], "history_days": c["history_days"],
                                        "log_days": c.get("log_days", 14), "internet_host": c["internet_host"],
                                        "auto_checkup_days": c["auto_checkup_days"],
                                        "auto_clean_days": c.get("auto_clean_days", 0),
                                        "dupes_min_kb": c.get("dupes_min_kb", 1024),
                                        "auto_dupes_days": c.get("auto_dupes_days", 1),
-                                       "thresholds": {k: c["thresholds"].get(k) for k in settings.THRESHOLDS}},
+                                       "swap_manual": bool(c.get("swap_manual")), "thresholds": th_now},
                             "choices": settings.CHOICES, "bounds": settings.THRESHOLDS,
+                            "swap_auto": checkup.swap_limits([2, 6], ram, False),
                             "app_mode": ctx["app_mode"], "version": VERSION})
             elif path == "/api/boost":
                 latest = ctx["latest"]() or {}
@@ -1081,7 +1085,9 @@ def make_handler(hub: Hub, ctx: dict):
                 self._json(care.system_space(ctx["folders"]))
             elif path == "/api/ram-waste":
                 latest = ctx["latest"]() or {}
-                self._json(care.ram_waste(latest, ((latest.get("inv") or {}).get("growing")) or []))
+                warn = checkup.swap_limits(ctx["cfg"]["thresholds"]["swap_gb"], (latest.get("mem") or {}).get("total"),
+                                           ctx["cfg"].get("swap_manual"))[0]
+                self._json(care.ram_waste(latest, ((latest.get("inv") or {}).get("growing")) or [], warn))
             elif path == "/api/self":
                 self._json(care.self_cost(ctx["log_dir"] or HERE / "logs", pace.state()))
             elif path == "/api/updates":

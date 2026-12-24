@@ -136,7 +136,7 @@
     "Réglages modifiés : Auspex redémarre ses mesures pour les appliquer (2 s).": "Settings changed: Auspex restarts its readings to apply them (2 s).",
     "Annuler": "Cancel", "Enregistrer et appliquer": "Save and apply", "Tout réinitialiser…": "Reset everything…", "Tout réinitialiser ?": "Reset everything?",
     "Température processeur": "Processor temperature", "Température GPU": "GPU temperature", "Température SSD": "SSD temperature", "SSD rempli": "SSD full",
-    "Latence Internet": "Internet latency", "Pertes Internet": "Internet loss", "Couleur personnalisée": "Custom color", "Couleur d'accent personnalisée": "Custom accent color",
+    "Latence Internet": "Internet latency", "Revenir à automatique": "Back to automatic", "automatique, adapté à la RAM de ce Mac": "automatic, matched to this Mac's RAM", "Pertes Internet": "Internet loss", "Couleur personnalisée": "Custom color", "Couleur d'accent personnalisée": "Custom accent color",
     "Thème enregistré.": "Theme saved.", "Ce fichier n'est pas un thème Auspex lisible.": "This file is not a readable Auspex theme.",
     "Ce fichier n'est pas un thème Auspex.": "This file is not an Auspex theme.", "Fichier trop gros pour un thème.": "File too large for a theme.",
     "Réglages enregistrés. Les mesures redémarrent…": "Settings saved. Readings are restarting…",

@@ -37,6 +37,11 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def checkup_limits(cfg, ram):
+    import checkup
+    return checkup.swap_limits(cfg["thresholds"]["swap_gb"], ram, cfg.get("swap_manual"))
+
+
 class Settings(unittest.TestCase):
     """Les réglages ne laissent passer que des valeurs prévues."""
 
@@ -157,6 +162,59 @@ class AuditFixes(unittest.TestCase):
         self.assertEqual(checkup.swap_limits([2, 6], 16 * 1024 ** 3), [2, 6])
         self.assertEqual(checkup.swap_limits([3, 9], 8 * 1024 ** 3), [3, 9], "un réglage choisi est respecté")
 
+    def test_swap_manual_choice_is_respected(self):
+        """6.5.1 : un choix manuel 2/6 vaut 2/6, même sur 8 Go ; sans choix, les seuils suivent la RAM."""
+        import checkup
+        g = 1024 ** 3
+        self.assertEqual(checkup.swap_limits([2, 6], 8 * g, manual=True), [2, 6])
+        self.assertEqual(checkup.swap_limits([2, 6], 8 * g, manual=False), [4, 8])
+        self.assertEqual(checkup.swap_limits([2, 6], 8 * g), [4, 8], "ancien réglage 2/6 sans choix = automatique")
+        self.assertEqual(checkup.swap_limits([3, 9], 8 * g, manual=False), [3, 9], "ancien réglage 3/9 gardé")
+        self.assertEqual(checkup.swap_limits([2, 6], None, manual=False), [2, 6], "RAM inconnue : seuils d'origine")
+
+    def test_restart_advice_follows_swap_limits(self):
+        """Le conseil de redémarrage utilise la moitié du seuil « attention » (1 Go sur 16 Go, 2 Go sur 8 Go)."""
+        import care
+        g = 1024 ** 3
+        self.assertIsNone(care.restart_advice(6, 1.5 * g, 4), "8 Go : 1,5 Go de swap est normal")
+        self.assertIsNotNone(care.restart_advice(6, 1.5 * g, 2), "16 Go : 1,5 Go de swap vaut un conseil")
+        self.assertIsNotNone(care.restart_advice(6, 2.5 * g, 4))
+        self.assertIsNone(care.restart_advice(3, 5 * g, 4), "moins de 5 jours : pas de conseil")
+        self.assertIn("15 jours", care.restart_advice(15, 0, 4)["why"])
+
+    def test_swap_setting_saved_only_when_chosen(self):
+        import settings
+        tmp = Path(tempfile.mkdtemp(prefix="auspex-set-"))
+        old = settings.PATH
+        settings.PATH = tmp / "settings.json"
+        try:
+            # champs envoyés tels quels par l'écran sans choix : on n'enregistre pas le swap
+            r = settings.save({"swap_manual": False, "thresholds": {"swap_gb": [4, 8], "cpu_temp": [80, 95]}})
+            self.assertNotIn("swap_gb", r["thresholds"])
+            self.assertEqual(r["thresholds"]["cpu_temp"], [80, 95])
+            self.assertIs(r["swap_manual"], False)
+            # choix manuel 2/6 : gardé, et relu avec son drapeau
+            r = settings.save({"swap_manual": True, "thresholds": {"swap_gb": [2, 6]}})
+            self.assertEqual(r["thresholds"]["swap_gb"], [2, 6])
+            cfg = {"thresholds": {"swap_gb": [2, 6]}}
+            settings.apply(cfg)
+            self.assertIs(cfg["swap_manual"], True)
+            self.assertEqual(cfg["thresholds"]["swap_gb"], [2, 6])
+            # retour à l'automatique : le seuil enregistré disparaît
+            r = settings.save({"swap_manual": False})
+            self.assertNotIn("swap_gb", r.get("thresholds", {}))
+            # ancien fichier de Pierre-Jean : 2/6 enregistré sans drapeau = automatique
+            settings.PATH.write_text(json.dumps({"thresholds": {"swap_gb": [2, 6]}}), encoding="utf-8")
+            cfg = {"thresholds": {"swap_gb": [2, 6]}}
+            settings.apply(cfg)
+            self.assertIs(cfg["swap_manual"], False)
+            self.assertEqual(checkup_limits(cfg, 8 * 1024 ** 3), [4, 8])
+            # drapeau non booléen : ignoré
+            self.assertNotIn("swap_manual", settings.clean({"swap_manual": "oui"}))
+        finally:
+            settings.PATH = old
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_purge_is_not_sold_as_memory(self):
         import checkup
         self.assertEqual(checkup.FIXES["Saturation de la mémoire"]["kind"], "go")
@@ -238,6 +296,15 @@ class Server(unittest.TestCase):
         for p in ("/api/now", "/api/apps", "/api/settings", "/api/boost", "/api/checkup", "/stream"):
             self.assertEqual(self.get(p)[0], 403, p)
         self.assertEqual(self.get("/api/now", headers=self.auth())[0], 200)
+
+    def test_settings_screen_shows_limits_in_use(self):
+        """/api/settings renvoie les seuils de swap réellement utilisés (4/8 sur le Mac de démo à 8 Go)."""
+        st, body, _ = self.get("/api/settings", headers=self.auth())
+        self.assertEqual(st, 200)
+        v = json.loads(body)["values"]
+        self.assertEqual(v["thresholds"]["swap_gb"], [4, 8])
+        self.assertIs(v["swap_manual"], False)
+        self.assertEqual(json.loads(body)["swap_auto"], [4, 8], "valeurs de « Revenir à automatique »")
 
     def test_widget_endpoint_is_minimal(self):
         st, body, _ = self.get("/api/widget")

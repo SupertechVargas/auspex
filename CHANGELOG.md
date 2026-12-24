@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 6.5.1 (24 décembre 2026)
+- Mémoire : les Réglages affichent les seuils de swap réellement utilisés (4 et 8 Go sur un Mac de 8 Go, « automatique »), et un seuil choisi à la main est toujours respecté, même 2/6, avec un bouton « Revenir à automatique ».
+- Le conseil de redémarrage apparaît à partir de la moitié du seuil « attention » (2 Go de swap sur 8 Go, au lieu de 1 Go fixe).
+
 ## 6.5 (21 décembre 2026)
 - Bilan de santé : bouton « Nettoyer mon Mac », étape par étape, rien coché d'office, Corbeille et Touch ID, compteur et note mise à jour.
 - Diagnostic : bouton « Que faire ? » sur chaque incident (explication, rapport, mémoire, quitter l'appli).

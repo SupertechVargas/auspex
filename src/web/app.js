@@ -1966,13 +1966,22 @@ function paintSrv() {
   $$(".seg[data-srv]").forEach(seg => markSeg(seg, setDraft[seg.dataset.srv]));
   $("#set-th").innerHTML = `<div class="th-row th-head"><span></span><span>attention</span><span>critique</span></div>` +
     Object.entries(TH_LABELS).map(([k, [lab, u]]) => { const v = setDraft.thresholds[k] || ["", ""];
-      return `<div class="th-row"><span>${esc(lab)} (${u})</span>
+      const note = k === "swap_gb" ? (setDraft.swap_manual
+        ? ` <button type="button" id="swap-auto">Revenir à automatique</button>`
+        : ` <small class="hint">automatique, adapté à la RAM de ce Mac</small>`) : "";
+      return `<div class="th-row"><span>${esc(lab)} (${u})${note}</span>
         <input type="number" step="any" class="warn" data-th="${k}" data-i="0" value="${v[0]}" aria-label="${esc(lab)} attention">
         <input type="number" step="any" class="crit" data-th="${k}" data-i="1" value="${v[1]}" aria-label="${esc(lab)} critique"></div>`; }).join("");
   $$("[data-th]").forEach(i => i.addEventListener("input", () => {
     const v = parseFloat(i.value.replace(",", "."));
-    if (!isNaN(v)) { setDraft.thresholds[i.dataset.th][+i.dataset.i] = v; srvChanged(); }
+    if (!isNaN(v)) {
+      setDraft.thresholds[i.dataset.th][+i.dataset.i] = v;
+      if (i.dataset.th === "swap_gb" && !setDraft.swap_manual) { setDraft.swap_manual = true; paintSrv(); const again = $(`[data-th="swap_gb"][data-i="${i.dataset.i}"]`); if (again) again.focus(); }
+      srvChanged();
+    }
   }));
+  const back = $("#swap-auto");
+  if (back) back.addEventListener("click", () => { setDraft.swap_manual = false; setDraft.thresholds.swap_gb = [...(setSrv.swap_auto || setSrv.values.thresholds.swap_gb)]; paintSrv(); });
   srvChanged();
 }
 function srvChanged() { $("#set-bar").hidden = !setSrv || JSON.stringify(setDraft) === JSON.stringify(setSrv.values); }

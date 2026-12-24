@@ -320,7 +320,21 @@ def media_space(vols: list) -> dict:
 APPLE_PREFIXES = ("/System/", "/usr/", "/Library/Apple/", "/sbin/", "/bin/")
 
 
-def ram_waste(latest: dict | None, growing: list[dict]) -> dict:
+def restart_advice(up_days: float | None, swap: float, swap_warn_gb: float) -> dict | None:
+    """Conseil de redémarrage : 5 jours d'activité avec du swap (la moitié du seuil « attention » de la note de santé,
+    donc 2 Go sur un Mac de 8 Go où le swap est normal), ou 14 jours tout court."""
+    if up_days is None:
+        return None
+    big = swap >= swap_warn_gb / 2 * GB
+    if not ((up_days >= 5 and big) or up_days >= 14):
+        return None
+    return {"up_days": round(up_days, 1), "swap": swap,
+            "why": f"Ton Mac tourne depuis {up_days:.0f} jours et utilise {swap / GB:.1f} Go de swap : "
+                   "un redémarrage rend toute la mémoire et vide les fichiers temporaires."
+                   if big else f"Ton Mac tourne depuis {up_days:.0f} jours : un redémarrage remet tout à neuf."}
+
+
+def ram_waste(latest: dict | None, growing: list[dict], swap_warn_gb: float = 2.0) -> dict:
     me = os.getpid()
     rows = actions.ps_table()
     gui = actions.list_gui_apps()
@@ -347,12 +361,7 @@ def ram_waste(latest: dict | None, growing: list[dict]) -> dict:
     swap = mem.get("swap_used") or 0
     boot = ((latest or {}).get("inv") or {}).get("boot")
     up_days = (time.time() - boot) / 86400 if boot else None
-    restart = None
-    if up_days is not None and ((up_days >= 5 and swap >= 1 * GB) or up_days >= 14):
-        restart = {"up_days": round(up_days, 1), "swap": swap,
-                   "why": f"Ton Mac tourne depuis {up_days:.0f} jours et utilise {swap / GB:.1f} Go de swap : "
-                          "un redémarrage rend toute la mémoire et vide les fichiers temporaires."
-                          if swap >= 1 * GB else f"Ton Mac tourne depuis {up_days:.0f} jours : un redémarrage remet tout à neuf."}
+    restart = restart_advice(up_days, swap, swap_warn_gb)
     return {"growing": growing, "background": bg[:12], "bg_total": sum(b["rss"] for b in bg),
             "restart": restart, "up_days": None if up_days is None else round(up_days, 1), "swap": swap}
 

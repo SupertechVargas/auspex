@@ -742,3 +742,5 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .cl-items small { display: block; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes cl-pulse { 50% { transform: scale(1.5); opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .cl-steps .cl-now i { animation: none; } }
+#swap-auto { border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+.th-row .hint { font-size: 12px; color: var(--ink-2); font-weight: 400; }
